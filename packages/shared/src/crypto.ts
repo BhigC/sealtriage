@@ -10,9 +10,9 @@ import {
   validateMlkemPublicKey,
   type SealKeyPair,
 } from "@qorechain/qoreseal";
-import { bytesToHex, hexToBytes } from "viem";
+import { bytesToHex, hexToBytes, isAddress } from "viem";
 import { computeCiphertextHash, computeClaimDigest, computeReportHash } from "./digests.js";
-import type { SealedEnvelope, VulnerabilityReport } from "./types.js";
+import { VulnerabilityClass, type SealedEnvelope, type VulnerabilityReport } from "./types.js";
 
 export const QORESEAL_REPORT_PURPOSE = "sealtriage-report-v1";
 
@@ -21,6 +21,55 @@ const MLKEM_1024_DK_PKE_OFFSET = 1536;
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const HEX_BYTES_RE = /^0x(?:[0-9a-fA-F]{2})+$/;
+const VALID_VULN_CLASSES = new Set<number>([
+  VulnerabilityClass.MISSING_PQC_PRECOMPILE,
+  VulnerabilityClass.UNREGISTERED_ADMIN_PQC_KEY,
+  VulnerabilityClass.OVERBROAD_EVM_WINDOW,
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertValidSealedPayload(value: unknown): asserts value is SealedReportPayload {
+  if (!isPlainObject(value)) {
+    throw new Error("Malformed sealed report payload: expected JSON object");
+  }
+  const { report, researcherMlDsaSigHex } = value;
+  if (typeof researcherMlDsaSigHex !== "string" || !HEX_BYTES_RE.test(researcherMlDsaSigHex)) {
+    throw new Error("Malformed sealed report payload: invalid researcherMlDsaSigHex");
+  }
+  if (!isPlainObject(report)) {
+    throw new Error("Malformed sealed report payload: missing report object");
+  }
+  if (report.version !== "1") {
+    throw new Error("Malformed sealed report payload: unsupported report version");
+  }
+  if (typeof report.targetContract !== "string" || !isAddress(report.targetContract)) {
+    throw new Error("Malformed sealed report payload: invalid targetContract");
+  }
+  if (typeof report.vulnClass !== "number" || !VALID_VULN_CLASSES.has(report.vulnClass)) {
+    throw new Error("Malformed sealed report payload: invalid vulnClass");
+  }
+  for (const field of [
+    "title",
+    "description",
+    "expectedPqcCheck",
+    "researcherQorAddress",
+    "nonce",
+  ] as const) {
+    if (typeof report[field] !== "string") {
+      throw new Error(`Malformed sealed report payload: invalid ${field}`);
+    }
+  }
+  if (typeof report.researcherAddress !== "string" || !isAddress(report.researcherAddress)) {
+    throw new Error("Malformed sealed report payload: invalid researcherAddress");
+  }
+  if (typeof report.timestamp !== "number" || !Number.isFinite(report.timestamp)) {
+    throw new Error("Malformed sealed report payload: invalid timestamp");
+  }
+}
 
 export interface MlKeypair {
   publicKey: Uint8Array;
@@ -142,6 +191,9 @@ export async function unsealAndVerifyReport(
   if (envelope.version !== "1") {
     throw new Error(`Unsupported envelope version: ${String(envelope.version)}`);
   }
+  if (typeof envelope.ciphertextHex !== "string" || !HEX_BYTES_RE.test(envelope.ciphertextHex)) {
+    throw new Error("Malformed SealedEnvelope ciphertextHex");
+  }
   if (computeCiphertextHash(envelope.ciphertextHex) !== envelope.ciphertextHash) {
     throw new Error("SealedEnvelope ciphertextHash mismatch");
   }
@@ -175,15 +227,13 @@ export async function unsealAndVerifyReport(
     aad: buildReportAad(params.vaultAddress, envelope.recipientKemKeyId),
   });
 
-  const parsed = JSON.parse(utf8Decoder.decode(plaintext)) as Partial<SealedReportPayload>;
-  if (
-    !parsed.report ||
-    parsed.report.version !== "1" ||
-    typeof parsed.researcherMlDsaSigHex !== "string" ||
-    !parsed.researcherMlDsaSigHex.startsWith("0x")
-  ) {
-    throw new Error("Malformed sealed report payload");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(utf8Decoder.decode(plaintext));
+  } catch {
+    throw new Error("Malformed sealed report payload: invalid JSON");
   }
+  assertValidSealedPayload(parsed);
 
   const researcherMlDsaSig = hexToBytes(parsed.researcherMlDsaSigHex);
   const reportHash = computeReportHash(parsed.report);

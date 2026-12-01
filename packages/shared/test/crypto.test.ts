@@ -1,12 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { getAddress } from "viem";
+import { bytesToHex, getAddress, hexToBytes } from "viem";
+import { seal } from "@qorechain/qoreseal";
+import { pqSign } from "@qorechain/qoresign";
 import {
   generateMlDsaKeypair,
   generateMlKemKeypair,
   sealAndSignReport,
   unsealAndVerifyReport,
   computeCiphertextHash,
+  computeClaimDigest,
+  computeReportHash,
+  QORESEAL_REPORT_PURPOSE,
   VulnerabilityClass,
+  type SealedEnvelope,
+  type VulnerabilityReport,
 } from "../src";
 
 describe("Sign-then-Encrypt QoreSign + QoreSeal", () => {
@@ -188,5 +195,161 @@ describe("Sign-then-Encrypt QoreSign + QoreSeal", () => {
       expectedResearcherMlDsaPubkey: researcher.publicKey,
     });
     expect(ok.signatureValid).toBe(true);
+  });
+
+  describe("malformed or partial decrypted report payload validation", () => {
+    const chainId = 9800n;
+    const vaultAddress = "0x3333333333333333333333333333333333333333" as const;
+    const recipientKemKeyId = "program-kem-1";
+
+    function sealArbitraryPlaintext(
+      plaintext: Uint8Array,
+      programKemPublicKey: Uint8Array,
+    ): SealedEnvelope {
+      const sealed = seal({
+        chainId: chainId.toString(),
+        purpose: QORESEAL_REPORT_PURPOSE,
+        mode: "mlkem",
+        recipients: [{ mlkemPublicKey: programKemPublicKey }],
+        plaintext,
+        aad: new TextEncoder().encode(`${vaultAddress.toLowerCase()}|${recipientKemKeyId}`),
+      });
+      const ciphertextHex = bytesToHex(sealed);
+      return {
+        version: "1",
+        ciphertextHex,
+        ciphertextHash: computeCiphertextHash(ciphertextHex),
+        recipientKemKeyId,
+      };
+    }
+
+    it("rejects partial decrypted report missing required fields even when signed with a valid ML-DSA-87 signature", async () => {
+      const researcher = await generateMlDsaKeypair();
+      const programKem = await generateMlKemKeypair();
+
+      const partialReport = {
+        version: "1",
+        targetContract: "0x1111111111111111111111111111111111111111",
+        vulnClass: VulnerabilityClass.MISSING_PQC_PRECOMPILE,
+        researcherAddress: "0x2222222222222222222222222222222222222222",
+      };
+      const reportHash = computeReportHash(partialReport as unknown as VulnerabilityReport);
+      const claimDigest = computeClaimDigest({
+        chainId,
+        vaultAddress,
+        reportHash,
+        researcher: partialReport.researcherAddress as `0x${string}`,
+        targetContract: partialReport.targetContract as `0x${string}`,
+        vulnClass: partialReport.vulnClass,
+      });
+      const sig = pqSign(researcher.secretKey, hexToBytes(claimDigest));
+
+      const envelope = sealArbitraryPlaintext(
+        new TextEncoder().encode(
+          JSON.stringify({
+            report: partialReport,
+            researcherMlDsaSigHex: bytesToHex(sig),
+          }),
+        ),
+        programKem.publicKey,
+      );
+
+      await expect(
+        unsealAndVerifyReport({
+          envelope,
+          chainId,
+          vaultAddress,
+          programKemSecretKey: programKem.secretKey,
+          expectedResearcherMlDsaPubkey: researcher.publicKey,
+        }),
+      ).rejects.toThrow(/Malformed sealed report payload/);
+    });
+
+    it("rejects out-of-range or non-enum vulnClass, invalid addresses, non-finite timestamp, invalid hex signature, and invalid JSON", async () => {
+      const researcher = await generateMlDsaKeypair();
+      const programKem = await generateMlKemKeypair();
+
+      const validReport: VulnerabilityReport = {
+        version: "1",
+        targetContract: "0x1111111111111111111111111111111111111111",
+        vulnClass: VulnerabilityClass.MISSING_PQC_PRECOMPILE,
+        title: "Missing 0x0A01",
+        description: "ECDSA only",
+        expectedPqcCheck: "0x0A01",
+        researcherAddress: "0x2222222222222222222222222222222222222222",
+        researcherQorAddress: "qor1researcher",
+        timestamp: 1796133600,
+        nonce: "n-malformed",
+      };
+      const dummySigHex = "0x" + "ab".repeat(64);
+
+      const invalidCases: Array<{ payload: unknown; pattern: RegExp }> = [
+        {
+          payload: { report: { ...validReport, vulnClass: 99 }, researcherMlDsaSigHex: dummySigHex },
+          pattern: /invalid vulnClass/,
+        },
+        {
+          payload: { report: { ...validReport, vulnClass: "0" }, researcherMlDsaSigHex: dummySigHex },
+          pattern: /invalid vulnClass/,
+        },
+        {
+          payload: { report: { ...validReport, targetContract: "0x1234" }, researcherMlDsaSigHex: dummySigHex },
+          pattern: /invalid targetContract/,
+        },
+        {
+          payload: {
+            report: { ...validReport, researcherAddress: "0xAbCdEF1234567890AbCdEF1234567890AbCdEF12" },
+            researcherMlDsaSigHex: dummySigHex,
+          },
+          pattern: /invalid researcherAddress/,
+        },
+        {
+          payload: { report: { ...validReport, timestamp: null }, researcherMlDsaSigHex: dummySigHex },
+          pattern: /invalid timestamp/,
+        },
+        {
+          payload: { report: validReport, researcherMlDsaSigHex: "0xzzzz" },
+          pattern: /invalid researcherMlDsaSigHex/,
+        },
+        {
+          payload: { report: validReport, researcherMlDsaSigHex: "0x123" },
+          pattern: /invalid researcherMlDsaSigHex/,
+        },
+        {
+          payload: { report: validReport, researcherMlDsaSigHex: "0x" },
+          pattern: /invalid researcherMlDsaSigHex/,
+        },
+      ];
+
+      for (const { payload, pattern } of invalidCases) {
+        const envelope = sealArbitraryPlaintext(
+          new TextEncoder().encode(JSON.stringify(payload)),
+          programKem.publicKey,
+        );
+        await expect(
+          unsealAndVerifyReport({
+            envelope,
+            chainId,
+            vaultAddress,
+            programKemSecretKey: programKem.secretKey,
+            expectedResearcherMlDsaPubkey: researcher.publicKey,
+          }),
+        ).rejects.toThrow(pattern);
+      }
+
+      const invalidJsonEnvelope = sealArbitraryPlaintext(
+        new TextEncoder().encode("{not-json"),
+        programKem.publicKey,
+      );
+      await expect(
+        unsealAndVerifyReport({
+          envelope: invalidJsonEnvelope,
+          chainId,
+          vaultAddress,
+          programKemSecretKey: programKem.secretKey,
+          expectedResearcherMlDsaPubkey: researcher.publicKey,
+        }),
+      ).rejects.toThrow(/invalid JSON/);
+    });
   });
 });
