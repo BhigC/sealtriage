@@ -46,6 +46,7 @@ import {
   type PublicClient,
   type WalletClient,
 } from "viem";
+import { mnemonicToAccount } from "viem/accounts";
 import {
   CANONICAL_PQC_KEY_STATUS,
   CANONICAL_PQC_VERIFY,
@@ -1027,19 +1028,33 @@ export async function resolveActorAccounts(
   };
 }
 
+function deriveClassicalPrivateKeyFromMnemonic(mnemonic: string): `0x${string}` {
+  const hdKey = mnemonicToAccount(mnemonic).getHdKey();
+  if (!hdKey.privateKey) {
+    throw new Error("Failed to derive classical secp256k1 private key from agent mnemonic");
+  }
+  return bytesToHex(hdKey.privateKey);
+}
+
 /**
  * Returns only the triage agent's delegated classical ECDSA private key for runtime use.
- * Keeps `triageAgent`'s Owner-controlled ML-DSA-87 root key out of the execution path.
+ * Derives `m/44'/60'/0'/0/0` when a mnemonic is configured without deriving or exposing `pqc`.
  */
 export function resolveAgentClassicalPrivateKey(config: AgentConfig): `0x${string}` {
   if (config.agentPrivateKey) {
     return config.agentPrivateKey;
   }
+  if (config.agentMnemonic) {
+    return deriveClassicalPrivateKeyFromMnemonic(config.agentMnemonic);
+  }
   const saved = loadTestnetKeys(config.testnetKeysPath);
   if (saved?.agent?.privateKey) {
     return saved.agent.privateKey;
   }
+  if (saved?.agent?.mnemonic) {
+    return deriveClassicalPrivateKeyFromMnemonic(saved.agent.mnemonic);
+  }
   throw new Error(
-    "Missing AGENT_PRIVATE_KEY (or saved agent key). Note: runtime should receive only the delegated classical key.",
+    "Missing AGENT_PRIVATE_KEY, AGENT_MNEMONIC, or saved agent key. Run setup:diana or configure .env.",
   );
 }

@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { weiToUqorCeil } from "@qorechain/evm/window";
 import { computeScopeDigest } from "@sealtriage/shared";
 import {
   KEM_ALGORITHM_ML_KEM_1024,
@@ -13,7 +14,7 @@ import {
   signAuthenticatorLinkEip191,
   type UnifiedAccount,
 } from "@qorechain/sdk";
-import { formatEther, getAddress, parseEther, bytesToHex } from "viem";
+import { bytesToHex, formatEther, getAddress, parseEther } from "viem";
 import {
   CANONICAL_PQC_KEY_STATUS,
   CANONICAL_PQC_VERIFY,
@@ -47,12 +48,53 @@ const DEFAULT_TIER_CAPS_WEI: readonly [bigint, bigint, bigint, bigint] = [
 const TARGET_AGENT_RESERVE_WEI = parseEther("2.5");
 const MIN_AGENT_RESERVE_WEI = parseEther("2.0");
 const MIN_OWNER_GAS_WEI = parseEther("0.5");
+const TARGET_RESEARCHER_GAS_WEI = parseEther("0.2");
 const MIN_RESEARCHER_GAS_WEI = parseEther("0.05");
 
 export interface SetupPolicyResult {
   status: "READY" | "NEEDS_FUNDING";
   manifest?: DeploymentManifest;
   unfundedAccounts?: Array<{ role: string; cosmosAddress: string; evmAddress: string; balanceQor: string }>;
+}
+
+export interface SetupPolicyDeps {
+  diana?: DianaClient;
+  resolveActors?: typeof resolveActorAccounts;
+  ensurePqc?: typeof ensureAccountPqcRegistered;
+  broadcastCosmos?: typeof broadcastCosmosMessages;
+  ensureOwnerWindow?: typeof ensureOwnerEvmWindow;
+  createWallet?: typeof createDianaWalletClient;
+  fetchKem?: typeof fetchKemKey;
+  getAaConfig?: (restUrl: string) => Promise<{ config?: { default_session_ttl?: string } }>;
+}
+
+export interface FundingPlan {
+  agentTopUpWei: bigint;
+  researcherTopUpWei: bigint;
+  requiredOwnerWei: bigint;
+  needsFunding: boolean;
+}
+
+export function computeSetupFundingPlan(balances: {
+  ownerBalance: bigint;
+  agentBalance: bigint;
+  researcherBalance: bigint;
+}): FundingPlan {
+  const agentTopUpWei =
+    balances.agentBalance < MIN_AGENT_RESERVE_WEI
+      ? TARGET_AGENT_RESERVE_WEI - balances.agentBalance
+      : 0n;
+  const researcherTopUpWei =
+    balances.researcherBalance < MIN_RESEARCHER_GAS_WEI
+      ? TARGET_RESEARCHER_GAS_WEI - balances.researcherBalance
+      : 0n;
+  const requiredOwnerWei = MIN_OWNER_GAS_WEI + agentTopUpWei + researcherTopUpWei;
+  return {
+    agentTopUpWei,
+    researcherTopUpWei,
+    requiredOwnerWei,
+    needsFunding: balances.ownerBalance < requiredOwnerWei,
+  };
 }
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
@@ -78,13 +120,24 @@ async function deployContractViaOwner(opts: {
   contractName: "SealBountyVault" | "VulnerableDemoVault";
   args?: readonly unknown[];
   value?: bigint;
+  diana: DianaClient;
+  ensureOwnerWindowFn: typeof ensureOwnerEvmWindow;
+  createWalletFn: typeof createDianaWalletClient;
 }): Promise<{ address: `0x${string}`; txHash: `0x${string}` }> {
-  const { config, owner, contractName, args = [], value = 0n } = opts;
-  const diana = DianaClient.fromConfig(config);
-  await ensureOwnerEvmWindow({ config, ownerAccount: owner, requireDeployCapability: true });
+  const {
+    config,
+    owner,
+    contractName,
+    args = [],
+    value = 0n,
+    diana,
+    ensureOwnerWindowFn,
+    createWalletFn,
+  } = opts;
+  await ensureOwnerWindowFn({ config, ownerAccount: owner, requireDeployCapability: true });
 
   const artifact = loadArtifact(contractName, config.artifactsDir);
-  const wallet = createDianaWalletClient(config, owner.privateKey as `0x${string}`);
+  const wallet = createWalletFn(config, owner.privateKey as `0x${string}`);
   const nonce = await diana.publicClient.getTransactionCount({ address: owner.evm as `0x${string}` });
 
   const txHash = await wallet.deployContract({
@@ -104,9 +157,21 @@ async function deployContractViaOwner(opts: {
   return { address: getAddress(receipt.contractAddress), txHash };
 }
 
-export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Promise<SetupPolicyResult> {
-  const diana = DianaClient.fromConfig(config);
-  const actors = await resolveActorAccounts(config, { generateIfMissing: true });
+export async function setupDianaPolicy(
+  config: AgentConfig = loadConfig(),
+  deps: SetupPolicyDeps = {},
+): Promise<SetupPolicyResult> {
+  const diana = deps.diana ?? DianaClient.fromConfig(config);
+  const resolveActorsFn = deps.resolveActors ?? resolveActorAccounts;
+  const ensurePqcFn = deps.ensurePqc ?? ensureAccountPqcRegistered;
+  const broadcastCosmosFn = deps.broadcastCosmos ?? broadcastCosmosMessages;
+  const ensureOwnerWindowFn = deps.ensureOwnerWindow ?? ensureOwnerEvmWindow;
+  const createWalletFn = deps.createWallet ?? createDianaWalletClient;
+  const fetchKemFn = deps.fetchKem ?? fetchKemKey;
+  const getAaConfigFn =
+    deps.getAaConfig ?? ((restUrl: string) => new RestClient(restUrl).getAbstractAccountConfig());
+
+  const actors = await resolveActorsFn(config, { generateIfMissing: true });
   const { owner, agent, researcher, programKem, recipientKemKeyId } = actors;
 
   const ownerEvm = getAddress(owner.evm);
@@ -119,33 +184,37 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
     diana.publicClient.getBalance({ address: researcherEvm }),
   ]);
 
-  const unfunded: Array<{ role: string; cosmosAddress: string; evmAddress: string; balanceQor: string }> = [];
-  if (ownerBalance < MIN_OWNER_GAS_WEI) {
-    unfunded.push({
-      role: "owner",
-      cosmosAddress: owner.cosmos,
-      evmAddress: ownerEvm,
-      balanceQor: formatEther(ownerBalance),
-    });
-  }
-  if (agentBalance === 0n && ownerBalance < parseEther("3.5")) {
-    unfunded.push({
-      role: "triageAgent",
-      cosmosAddress: agent.cosmos,
-      evmAddress: agentEvm,
-      balanceQor: formatEther(agentBalance),
-    });
-  }
-  if (researcherBalance === 0n && ownerBalance < parseEther("1.5")) {
-    unfunded.push({
-      role: "researcher",
-      cosmosAddress: researcher.cosmos,
-      evmAddress: researcherEvm,
-      balanceQor: formatEther(researcherBalance),
-    });
-  }
+  const fundingPlan = computeSetupFundingPlan({
+    ownerBalance,
+    agentBalance,
+    researcherBalance,
+  });
 
-  if (unfunded.length > 0) {
+  if (fundingPlan.needsFunding) {
+    const unfunded: Array<{ role: string; cosmosAddress: string; evmAddress: string; balanceQor: string }> = [
+      {
+        role: "owner",
+        cosmosAddress: owner.cosmos,
+        evmAddress: ownerEvm,
+        balanceQor: `${formatEther(ownerBalance)} (needs >= ${formatEther(fundingPlan.requiredOwnerWei)})`,
+      },
+    ];
+    if (fundingPlan.agentTopUpWei > 0n) {
+      unfunded.push({
+        role: "triageAgent",
+        cosmosAddress: agent.cosmos,
+        evmAddress: agentEvm,
+        balanceQor: formatEther(agentBalance),
+      });
+    }
+    if (fundingPlan.researcherTopUpWei > 0n) {
+      unfunded.push({
+        role: "researcher",
+        cosmosAddress: researcher.cosmos,
+        evmAddress: researcherEvm,
+        balanceQor: formatEther(researcherBalance),
+      });
+    }
     printFaucetInstructions(unfunded);
     return { status: "NEEDS_FUNDING", unfundedAccounts: unfunded };
   }
@@ -153,19 +222,20 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
   const txHashes: DeploymentTxHashes = {};
 
   // 1. Register Owner PQC key first so Owner can fund agent/researcher if needed.
-  const ownerPqc = await ensureAccountPqcRegistered(config, owner);
+  const ownerPqc = await ensurePqcFn(config, owner);
   if (ownerPqc.txHash) txHashes.ownerPqcReg = ownerPqc.txHash;
 
-  // Top up researcher / agent gas if Owner holds surplus and they are unfunded.
-  if (researcherBalance < MIN_RESEARCHER_GAS_WEI) {
-    const topUpRes = await broadcastCosmosMessages({
+  // Top up researcher / agent reserves from Owner if below configured thresholds.
+  if (fundingPlan.researcherTopUpWei > 0n) {
+    const topUpUqor = weiToUqorCeil(fundingPlan.researcherTopUpWei);
+    const topUpRes = await broadcastCosmosFn({
       config,
       account: owner,
       messages: [
         msg.bank.send({
           fromAddress: owner.cosmos,
           toAddress: researcher.cosmos,
-          amount: [{ denom: "uqor", amount: "100000" }],
+          amount: [{ denom: "uqor", amount: topUpUqor.toString() }],
         }),
       ],
       signMode: "hybrid",
@@ -175,10 +245,9 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
     console.log(`Funded researcher gas: ${topUpRes.transactionHash}`);
   }
 
-  if (agentBalance < MIN_AGENT_RESERVE_WEI) {
-    const deficitWei = TARGET_AGENT_RESERVE_WEI - agentBalance;
-    const deficitUqor = (deficitWei + 999_999_999_999n) / 1_000_000_000_000n;
-    const fundRes = await broadcastCosmosMessages({
+  if (fundingPlan.agentTopUpWei > 0n) {
+    const deficitUqor = weiToUqorCeil(fundingPlan.agentTopUpWei);
+    const fundRes = await broadcastCosmosFn({
       config,
       account: owner,
       messages: [
@@ -196,19 +265,19 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
   }
 
   // 2. Register PQC ML-DSA-87 keys with Proof of Possession for triageAgent & researcher.
-  const agentPqc = await ensureAccountPqcRegistered(config, agent);
+  const agentPqc = await ensurePqcFn(config, agent);
   if (agentPqc.txHash) txHashes.agentPqcReg = agentPqc.txHash;
 
-  const researcherPqc = await ensureAccountPqcRegistered(config, researcher);
+  const researcherPqc = await ensurePqcFn(config, researcher);
   if (researcherPqc.txHash) txHashes.researcherPqcReg = researcherPqc.txHash;
 
   // 3. Register Program ML-KEM-1024 QoreSeal encryption key on Owner's x/pqc registry.
-  const existingKem = await fetchKemKey({ rest: config.cosmosRest, address: owner.cosmos }).catch(() => ({
+  const existingKem = await fetchKemFn({ rest: config.cosmosRest, address: owner.cosmos }).catch(() => ({
     found: false,
     key: undefined,
   }));
   if (!existingKem.found || !existingKem.key || !bytesEqual(existingKem.key.publicKey, programKem.publicKey)) {
-    const kemRes = await broadcastCosmosMessages({
+    const kemRes = await broadcastCosmosFn({
       config,
       account: owner,
       messages: [
@@ -250,6 +319,9 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
         CANONICAL_PQC_VERIFY,
         CANONICAL_PQC_KEY_STATUS,
       ],
+      diana,
+      ensureOwnerWindowFn,
+      createWalletFn,
     });
     vaultAddress = deployedVault.address;
     txHashes.vaultDeploy = deployedVault.txHash;
@@ -271,6 +343,9 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
       owner,
       contractName: "VulnerableDemoVault",
       value: parseEther("0.01"),
+      diana,
+      ensureOwnerWindowFn,
+      createWalletFn,
     });
     demoTargetAddress = deployedDemo.address;
     txHashes.demoTargetDeploy = deployedDemo.txHash;
@@ -285,7 +360,7 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
   });
 
   if (!alreadyScoped) {
-    await ensureOwnerEvmWindow({
+    await ensureOwnerWindowFn({
       config,
       ownerAccount: owner,
       requireDeployCapability: false,
@@ -304,7 +379,7 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
       nonce: policyNonce,
     });
     const mlDsaSig = signDigestWithMlDsa(owner.pqc.secretKey, scopeDigest);
-    const ownerWallet = createDianaWalletClient(config, owner.privateKey as `0x${string}`);
+    const ownerWallet = createWalletFn(config, owner.privateKey as `0x${string}`);
     const nonce = await diana.publicClient.getTransactionCount({ address: ownerEvm });
 
     const scopeTxHash = await ownerWallet.writeContract({
@@ -338,11 +413,19 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
       rule.allowedEvmCalls.some((target) => target.toLowerCase() === vaultAddress.toLowerCase()),
   );
 
-  if (!hasActiveAuth || !hasActiveRule) {
+  const bountySpendingRule = {
+    id: "sealtriage-bounty-bounds",
+    perTxLimit: "1100000",
+    dailyLimit: "2200000",
+    allowedDenoms: ["uqor"],
+    enabled: true,
+    allowedEvmCalls: [vaultAddress],
+  };
+
+  if (!hasActiveAuth) {
     let defaultTtlSec = 86_400;
     try {
-      const rest = new RestClient(config.cosmosRest);
-      const aaConfig = await rest.getAbstractAccountConfig();
+      const aaConfig = await getAaConfigFn(config.cosmosRest);
       const parsedTtl = Number(aaConfig.config?.default_session_ttl ?? 86_400);
       if (Number.isFinite(parsedTtl) && parsedTtl > 0) {
         defaultTtlSec = Math.min(parsedTtl, 7 * 24 * 3600);
@@ -368,23 +451,31 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
       expiryUnix,
       label: "sealtriage-agent-runtime",
       possessionProof: linkProof.possessionProof,
-      spendingRule: {
-        id: "sealtriage-bounty-bounds",
-        perTxLimit: "1100000",
-        dailyLimit: "2200000",
-        allowedDenoms: ["uqor"],
-        enabled: true,
-        allowedEvmCalls: [vaultAddress],
-      },
+      spendingRule: bountySpendingRule,
     });
 
-    const aaRes = await broadcastCosmosMessages({
+    const aaRes = await broadcastCosmosFn({
       config,
       account: agent,
       messages: aaMsgs,
       signMode: "hybrid",
       memo: "sealtriage:abstract-account",
       defaultGasLimit: 450_000,
+    });
+    txHashes.abstractAccountSetup = aaRes.transactionHash;
+  } else if (!hasActiveRule) {
+    const updateRulesMsg = msg.abstractaccount.updateSpendingRules({
+      owner: agent.cosmos,
+      accountAddress: agent.cosmos,
+      rules: [bountySpendingRule],
+    });
+    const aaRes = await broadcastCosmosFn({
+      config,
+      account: agent,
+      messages: [updateRulesMsg],
+      signMode: "hybrid",
+      memo: "sealtriage:update-spending-rules",
+      defaultGasLimit: 350_000,
     });
     txHashes.abstractAccountSetup = aaRes.transactionHash;
   }
@@ -401,7 +492,7 @@ export async function setupDianaPolicy(config: AgentConfig = loadConfig()): Prom
 
   if (!windowMatches) {
     const windowMsg = openEvmWindowMsg(buildScopedWindowParams(vaultAddress, agent.cosmos));
-    const winRes = await broadcastCosmosMessages({
+    const winRes = await broadcastCosmosFn({
       config,
       account: agent,
       messages: [windowMsg],

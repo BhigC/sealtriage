@@ -12,12 +12,24 @@ import {
   type TriageReceiptRecord,
 } from "@sealtriage/shared";
 import { getAddress, hexToBytes, parseEther } from "viem";
-import { loadArtifact, loadConfig, loadDeployment, saveDeployment, type DeploymentManifest } from "../src/config.js";
+import {
+  loadArtifact,
+  loadConfig,
+  loadDeployment,
+  saveDeployment,
+  saveTestnetKeys,
+  type DeploymentManifest,
+} from "../src/config.js";
 import { TriageStore } from "../src/store.js";
-import { DianaClient, buildScopedWindowParams } from "../src/chain/diana.js";
+import {
+  DianaClient,
+  buildScopedWindowParams,
+  resolveAgentClassicalPrivateKey,
+} from "../src/chain/diana.js";
+import { setupDianaPolicy } from "../src/chain/setup-policy.js";
 import { closeAgentEvmWindow } from "../src/chain/close-window.js";
 import { deployAndScopeFreshTarget } from "../src/chain/deploy-fresh-target.js";
-import { runAmmSwapBadge } from "../src/chain/amm-swap-badge.js";
+import { isPoolActive, runAmmSwapBadge } from "../src/chain/amm-swap-badge.js";
 
 const tempDirs: string[] = [];
 
@@ -698,6 +710,283 @@ describe("kill-switch, fresh target deploy, and AMM badge scripts", () => {
         messages: [
           expect.objectContaining({
             typeUrl: "/qorechain.amm.v1.MsgSwapExactIn",
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("rejects POOL_STATUS_INACTIVE and INACTIVE pools in isPoolActive and runAmmSwapBadge", async () => {
+    expect(isPoolActive("POOL_STATUS_INACTIVE")).toBe(false);
+    expect(isPoolActive("INACTIVE")).toBe(false);
+    expect(isPoolActive("POOL_STATUS_ACTIVE")).toBe(true);
+    expect(isPoolActive("ACTIVE")).toBe(true);
+    expect(isPoolActive("")).toBe(true);
+
+    const cfg = loadConfig({} as NodeJS.ProcessEnv);
+    const owner = await deriveUnifiedAccount(generateMnemonic(128));
+    const agent = await deriveUnifiedAccount(generateMnemonic(128));
+    const researcher = await deriveUnifiedAccount(generateMnemonic(128));
+
+    const inactiveOnlyFetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/qorechain/amm/v1/pools")) {
+        return new Response(
+          JSON.stringify({
+            pools: [
+              { id: "1", token_a: "uqor", token_b: "uusdc", status: "POOL_STATUS_INACTIVE" },
+              { id: "2", token_a: "uqor", token_b: "uatom", status: "INACTIVE" },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    await expect(
+      runAmmSwapBadge(cfg, {
+        fetchFn: inactiveOnlyFetch as unknown as typeof fetch,
+        resolveActors: async () => ({
+          owner,
+          agent,
+          researcher,
+          programKem: { publicKey: new Uint8Array(1568), secretKey: new Uint8Array(3168) },
+          recipientKemKeyId: "kem-1",
+        }),
+        ensurePqc: async () => ({ alreadyRegistered: true }),
+        broadcastCosmos: vi.fn(),
+      }),
+    ).rejects.toThrow("No active AMM pool containing 'uqor' found on Diana testnet");
+
+    const mixedFetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/qorechain/amm/v1/pools")) {
+        return new Response(
+          JSON.stringify({
+            pools: [
+              { id: "1", token_a: "uqor", token_b: "uusdc", status: "POOL_STATUS_INACTIVE" },
+              { id: "3", token_a: "uqor", token_b: "ueth", status: "POOL_STATUS_ACTIVE" },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ amount_out: "1000" }), { status: 200 });
+    });
+
+    const result = await runAmmSwapBadge(cfg, {
+      fetchFn: mixedFetch as unknown as typeof fetch,
+      resolveActors: async () => ({
+        owner,
+        agent,
+        researcher,
+        programKem: { publicKey: new Uint8Array(1568), secretKey: new Uint8Array(3168) },
+        recipientKemKeyId: "kem-1",
+      }),
+      ensurePqc: async () => ({ alreadyRegistered: true }),
+      broadcastCosmos: vi.fn(async () => ({ transactionHash: "POOL3_HASH" })),
+    });
+    expect(result.poolId).toBe("3");
+    expect(result.denomOut).toBe("ueth");
+  });
+
+  it("resolveAgentClassicalPrivateKey derives classical key from mnemonic-only keystore and AGENT_MNEMONIC", async () => {
+    const dir = makeTempDir();
+    const owner = await deriveUnifiedAccount(generateMnemonic(128));
+    const agentMnemonic = generateMnemonic(256);
+    const agent = await deriveUnifiedAccount(agentMnemonic);
+    const researcher = await deriveUnifiedAccount(generateMnemonic(128));
+
+    const cfgFromKeystore = loadConfig({ SEATRIAGE_DATA_DIR: dir } as NodeJS.ProcessEnv);
+    saveTestnetKeys(
+      {
+        chainId: cfgFromKeystore.chainId,
+        createdAt: "2026-12-01T15:00:00.000Z",
+        owner: { mnemonic: owner.mnemonic, cosmosAddress: owner.cosmos, evmAddress: getAddress(owner.evm) },
+        agent: { mnemonic: agentMnemonic, cosmosAddress: agent.cosmos, evmAddress: getAddress(agent.evm) },
+        researcher: {
+          mnemonic: researcher.mnemonic,
+          cosmosAddress: researcher.cosmos,
+          evmAddress: getAddress(researcher.evm),
+        },
+        programKem: {
+          keyId: "kem-1",
+          publicKeyHex: `0x${"aa".repeat(1568)}`,
+          secretKeyHex: `0x${"bb".repeat(3168)}`,
+        },
+      },
+      cfgFromKeystore.testnetKeysPath,
+    );
+
+    expect(resolveAgentClassicalPrivateKey(cfgFromKeystore)).toBe(agent.privateKey);
+
+    const cfgFromEnvMnemonic = loadConfig({
+      SEATRIAGE_DATA_DIR: path.join(dir, "empty"),
+      AGENT_MNEMONIC: agentMnemonic,
+    } as NodeJS.ProcessEnv);
+    expect(resolveAgentClassicalPrivateKey(cfgFromEnvMnemonic)).toBe(agent.privateKey);
+  });
+
+  it("setupDianaPolicy rejects underfunded owner on partial balances and updates rules without duplicate authenticator registration", async () => {
+    const dir = makeTempDir();
+    const cfg = loadConfig({ SEATRIAGE_DATA_DIR: dir } as NodeJS.ProcessEnv);
+    const owner = await deriveUnifiedAccount(generateMnemonic(128));
+    const agent = await deriveUnifiedAccount(generateMnemonic(128));
+    const researcher = await deriveUnifiedAccount(generateMnemonic(128));
+    const vaultAddress = "0x1111111111111111111111111111111111111111" as const;
+    const demoTargetAddress = "0x2222222222222222222222222222222222222222" as const;
+    const programKem = { publicKey: new Uint8Array(1568).fill(7), secretKey: new Uint8Array(3168).fill(8) };
+
+    const actors = {
+      owner,
+      agent,
+      researcher,
+      programKem,
+      recipientKemKeyId: "kem-1",
+    };
+
+    // Case A: partial balances where owner (1.6 QOR) cannot cover agent top-up (1.5 QOR) + researcher top-up (0.19 QOR) + 0.5 QOR gas reserve
+    const partialPublicClient = {
+      getBalance: vi.fn(async ({ address }: { address: string }) => {
+        if (address.toLowerCase() === owner.evm.toLowerCase()) return parseEther("1.6");
+        if (address.toLowerCase() === agent.evm.toLowerCase()) return parseEther("1.0");
+        return parseEther("0.01");
+      }),
+    };
+    const partialBroadcast = vi.fn();
+    const partialResult = await setupDianaPolicy(cfg, {
+      diana: new DianaClient({
+        cosmosRest: cfg.cosmosRest,
+        evmRpc: cfg.evmRpc,
+        publicClient: partialPublicClient as never,
+      }),
+      resolveActors: async () => actors,
+      broadcastCosmos: partialBroadcast,
+    });
+    expect(partialResult.status).toBe("NEEDS_FUNDING");
+    expect(partialResult.unfundedAccounts?.map((a) => a.role)).toEqual([
+      "owner",
+      "triageAgent",
+      "researcher",
+    ]);
+    expect(partialBroadcast).not.toHaveBeenCalled();
+
+    // Case B: authenticator already active, only spending rule is stale (e.g. new vault address) -> broadcast ONLY MsgUpdateSpendingRules
+    saveDeployment(
+      {
+        chainId: cfg.chainId,
+        evmChainId: cfg.evmChainId,
+        deployedAt: "2026-12-01T15:00:00.000Z",
+        vaultAddress,
+        demoTargetAddress,
+        ownerAddress: getAddress(owner.evm),
+        ownerQorAddress: owner.cosmos,
+        agentAddress: getAddress(agent.evm),
+        agentQorAddress: agent.cosmos,
+        researcherAddress: getAddress(researcher.evm),
+        researcherQorAddress: researcher.cosmos,
+        programKemPublicKeyHex: `0x${"07".repeat(1568)}`,
+        recipientKemKeyId: "kem-1",
+        pqcVerifyAddr: "0x0000000000000000000000000000000000000A01",
+        pqcKeyStatusAddr: "0x0000000000000000000000000000000000000A02",
+        dailyCapWei: parseEther("2").toString(),
+        tierCapsWei: ["1", "2", "3", "4"],
+      },
+      cfg.deploymentPath,
+    );
+
+    const readyPublicClient = {
+      getBalance: vi.fn(async () => parseEther("5")),
+      getCode: vi.fn(async () => "0x6080604052"),
+      readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+        if (functionName === "inScopeTargets") return true;
+        throw new Error(`Unexpected readContract ${functionName}`);
+      }),
+    };
+    const readyFetch = vi.fn(async (url: string) => {
+      if (url.includes("/spending_rules")) {
+        return new Response(
+          JSON.stringify({
+            rules: [
+              {
+                id: "sealtriage-bounty-bounds",
+                daily_limit: "2200000",
+                per_tx_limit: "1100000",
+                allowed_denoms: ["uqor"],
+                enabled: true,
+                allowed_evm_calls: ["0x9999999999999999999999999999999999999999"],
+                denom_limits: [],
+              },
+            ],
+            authenticator_rules: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/authenticators")) {
+        return new Response(
+          JSON.stringify({
+            authenticators: [
+              {
+                scheme: "secp256k1",
+                pubkey_hex: agent.evm.slice(2),
+                permissions: ["evm", "send"],
+                expiry_unix: "1800000000",
+                label: "sealtriage-agent-runtime",
+                created_at_unix: "1796133600",
+                revoked: false,
+                has_spend_rule: true,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/evm_window/")) {
+        return new Response(
+          JSON.stringify({
+            found: true,
+            live: true,
+            allowed_targets: [vaultAddress],
+            remaining_txs: "20",
+            remaining_blocks: "4000",
+            remaining_value: "3000000",
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const readyBroadcast = vi.fn(async () => ({ transactionHash: "UPDATE_RULES_ONLY_HASH" }));
+    const readyResult = await setupDianaPolicy(cfg, {
+      diana: new DianaClient({
+        cosmosRest: cfg.cosmosRest,
+        evmRpc: cfg.evmRpc,
+        fetchFn: readyFetch as unknown as typeof fetch,
+        publicClient: readyPublicClient as never,
+      }),
+      resolveActors: async () => actors,
+      ensurePqc: async () => ({ alreadyRegistered: true }),
+      fetchKem: async () => ({
+        found: true,
+        key: {
+          address: owner.cosmos,
+          algorithmId: 2,
+          algorithmName: "mlkem1024",
+          publicKey: programKem.publicKey,
+          registeredHeight: 10n,
+        },
+      }),
+      broadcastCosmos: readyBroadcast,
+    });
+
+    expect(readyResult.status).toBe("READY");
+    expect(readyBroadcast).toHaveBeenCalledTimes(1);
+    expect(readyBroadcast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          expect.objectContaining({
+            typeUrl: "/qorechain.abstractaccount.v1.MsgUpdateSpendingRules",
           }),
         ],
       }),

@@ -17,6 +17,13 @@ interface RestPoolItem {
   status?: string;
 }
 
+export function isPoolActive(status?: string): boolean {
+  const normalized = (status ?? "").trim().toLowerCase();
+  if (normalized === "") return true;
+  if (normalized.includes("inactive")) return false;
+  return normalized === "active" || normalized === "pool_status_active" || normalized.includes("active");
+}
+
 export interface AmmSwapBadgeResult {
   txHash: string;
   explorerUrl: string;
@@ -62,9 +69,7 @@ export async function runAmmSwapBadge(
   const activePool = pools.find((pool) => {
     const tokenA = pool.token_a ?? pool.tokenA ?? "";
     const tokenB = pool.token_b ?? pool.tokenB ?? "";
-    const status = (pool.status ?? "").toLowerCase();
-    const isActive = status === "" || status.includes("active");
-    return isActive && (tokenA === "uqor" || tokenB === "uqor");
+    return isPoolActive(pool.status) && (tokenA === "uqor" || tokenB === "uqor");
   });
 
   if (!activePool?.id) {
