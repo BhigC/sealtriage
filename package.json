@@ -1,0 +1,19 @@
+{
+  "name": "sealtriage",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "SealTriage — Autonomous Post-Quantum Zero-Day Triage & Bounded Bounty Agent on QoreChain Diana",
+  "workspaces": [
+    "packages/*",
+    "contracts",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test:shared": "npm --workspace packages/shared test",
+    "build:shared": "npm --workspace packages/shared run build"
+  }
+}
