@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createServer } from "@qorechain/mcp";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -484,7 +487,7 @@ describe("QoreMcpClient transport and fallback", () => {
     await mcpClient.close();
   });
 
-  it("spawns real @qorechain/mcp stdio binary and falls back to DianaClient when upstream is unreachable", async () => {
+  it("spawns stdio MCP server and falls back hermetically to DianaClient when MCP returns UPSTREAM_UNAVAILABLE", async () => {
     const demoArtifact = loadArtifact("VulnerableDemoVault");
     const diana = new DianaClient({
       cosmosRest: "https://api-testnet.qore.host",
@@ -502,30 +505,56 @@ describe("QoreMcpClient transport and fallback", () => {
       fetchFn: makeRestFetch({ evmWindow: { found: false } }),
     });
 
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "sealtriage-mcp-stdio-"));
+    const stubBinPath = path.join(tmpDir, "hermetic-mcp-stdio.mjs");
+    writeFileSync(
+      stubBinPath,
+      [
+        'import readline from "node:readline";',
+        "const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });",
+        "rl.on('line', (line) => {",
+        "  if (!line.trim()) return;",
+        "  const msg = JSON.parse(line);",
+        "  if (msg.method === 'initialize') {",
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'hermetic-qorechain-mcp', version: '0.1.0' } } }) + '\\n');",
+        "  } else if (msg.method === 'tools/call') {",
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { isError: true, content: [{ type: 'text', text: JSON.stringify({ error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Hermetic unreachable upstream' } }) }] } }) + '\\n');",
+        "  } else if (msg.id !== undefined) {",
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }) + '\\n');",
+        "  }",
+        "});",
+      ].join("\n"),
+      "utf8",
+    );
+
     const mcpClient = new QoreMcpClient({
       dianaClient: diana,
       network: "testnet",
-      timeoutMs: 1_500,
+      mcpBinPath: stubBinPath,
+      timeoutMs: 2_000,
     });
 
-    const auditor = new PqcAuditor(diana, mcpClient);
-    const result = await auditor.auditContract(TARGET_ADDR);
+    try {
+      const auditor = new PqcAuditor(diana, mcpClient);
+      const result = await auditor.auditContract(TARGET_ADDR);
 
-    expect(result.isContract).toBe(true);
-    expect(result.telemetrySource).toBe("rpc-fallback");
-    expect(result.detectedOwner).toBe(OWNER_ADDR);
-    expect(result.findings.map((f) => f.vulnClass)).toEqual([
-      VulnerabilityClass.MISSING_PQC_PRECOMPILE,
-    ]);
+      expect(result.isContract).toBe(true);
+      expect(result.telemetrySource).toBe("rpc-fallback");
+      expect(result.detectedOwner).toBe(OWNER_ADDR);
+      expect(result.findings.map((f) => f.vulnClass)).toEqual([
+        VulnerabilityClass.MISSING_PQC_PRECOMPILE,
+      ]);
 
-    const accountInfo = (await mcpClient.getAccountInfo(TARGET_ADDR)) as {
-      is_contract: boolean;
-      source: string;
-    };
-    expect(accountInfo.is_contract).toBe(true);
-    expect(accountInfo.source).toBe("rpc-fallback");
-
-    await mcpClient.close();
+      const accountInfo = (await mcpClient.getAccountInfo(TARGET_ADDR)) as {
+        is_contract: boolean;
+        source: string;
+      };
+      expect(accountInfo.is_contract).toBe(true);
+      expect(accountInfo.source).toBe("rpc-fallback");
+    } finally {
+      await mcpClient.close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("returns null from callReadOnly when view call reverts or returns empty data", async () => {
