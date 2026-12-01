@@ -13,7 +13,11 @@
     "node": ">=20"
   },
   "scripts": {
+    "dev": "concurrently -n agent,web -c cyan,magenta \"npm --workspace packages/agent run dev\" \"npm --workspace apps/web run dev\"",
     "test:shared": "npm --workspace packages/shared test",
     "build:shared": "npm --workspace packages/shared run build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
   }
 }
