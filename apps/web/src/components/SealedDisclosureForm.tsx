@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TriageReceiptRecord, VulnerabilityClass } from "@sealtriage/shared";
 import {
   sealDemoReport,
@@ -28,6 +28,7 @@ export function SealedDisclosureForm({
   onReceiptCreated,
 }: SealedDisclosureFormProps) {
   const [targetContract, setTargetContract] = useState(demoTargetAddress || "");
+  const lastAutoFilledDemoRef = useRef<string | null>(demoTargetAddress);
   const [vulnClass, setVulnClass] = useState<VulnerabilityClass>(0);
   const [title, setTitle] = useState(
     "Missing 0x0A01 ML-DSA-87 precompile guard in privileged withdraw",
@@ -44,10 +45,14 @@ export function SealedDisclosureForm({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!targetContract && demoTargetAddress) {
-      setTargetContract(demoTargetAddress);
+    if (!demoTargetAddress) return;
+    if (lastAutoFilledDemoRef.current !== demoTargetAddress) {
+      setTargetContract((prev) =>
+        prev === "" || prev === lastAutoFilledDemoRef.current ? demoTargetAddress : prev,
+      );
+      lastAutoFilledDemoRef.current = demoTargetAddress;
     }
-  }, [demoTargetAddress, targetContract]);
+  }, [demoTargetAddress]);
 
   useEffect(() => {
     if (!draftPrefill) return;

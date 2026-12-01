@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PqcAuditResult, VulnerabilityClass } from "@sealtriage/shared";
 import { scanContract } from "@/lib/api";
 import {
@@ -30,15 +30,20 @@ export function EcosystemScanner({
   onDraftDisclosure,
 }: EcosystemScannerProps) {
   const [address, setAddress] = useState(demoTargetAddress || "");
+  const lastAutoFilledDemoRef = useRef<string | null>(demoTargetAddress);
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState<PqcAuditResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!address && demoTargetAddress) {
-      setAddress(demoTargetAddress);
+    if (!demoTargetAddress) return;
+    if (lastAutoFilledDemoRef.current !== demoTargetAddress) {
+      setAddress((prev) =>
+        prev === "" || prev === lastAutoFilledDemoRef.current ? demoTargetAddress : prev,
+      );
+      lastAutoFilledDemoRef.current = demoTargetAddress;
     }
-  }, [address, demoTargetAddress]);
+  }, [demoTargetAddress]);
 
   async function runScan(targetOverride?: string) {
     const target = (targetOverride ?? address).trim();
