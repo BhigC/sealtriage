@@ -1,0 +1,41 @@
+{
+  "name": "@sealtriage/agent",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/server.js",
+  "types": "./dist/server.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "setup:diana": "tsx src/chain/setup-policy.ts",
+    "kill-switch": "tsx src/chain/close-window.ts",
+    "deploy:target": "tsx src/chain/deploy-fresh-target.ts",
+    "badge:amm-swap": "tsx src/chain/amm-swap-badge.ts"
+  },
+  "dependencies": {
+    "@qorechain/evm": "latest",
+    "@qorechain/mcp": "latest",
+    "@qorechain/pqc": "latest",
+    "@qorechain/qoreseal": "latest",
+    "@qorechain/qoresign": "latest",
+    "@qorechain/sdk": "latest",
+    "@sealtriage/shared": "0.1.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "viem": "^2.21.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}
