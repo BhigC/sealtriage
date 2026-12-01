@@ -14,6 +14,7 @@ import {
 } from "@sealtriage/shared";
 import {
   bytesToHex,
+  encodeErrorResult,
   encodeFunctionResult,
   getAddress,
   parseEther,
@@ -22,7 +23,7 @@ import {
 } from "viem";
 import { loadArtifact, loadConfig, saveDeployment, saveTestnetKeys } from "../src/config.js";
 import { TriageStore } from "../src/store.js";
-import { DianaClient, QORE_PQC_4TUPLE_ABI } from "../src/chain/diana.js";
+import { DianaClient, QORE_PQC_4TUPLE_ABI, SEAL_BOUNTY_VAULT_ABI } from "../src/chain/diana.js";
 import { QoreMcpClient } from "../src/scanner/mcpClient.js";
 import { PqcAuditor } from "../src/scanner/pqcAuditor.js";
 import { analyzeReportWithLlm, detectPromptInjection } from "../src/triage/llmReasoner.js";
@@ -616,8 +617,28 @@ describe("TriageEngine", () => {
       overrideTarget: ATTACKER_ADDR,
     });
     expect(sendTransaction).toHaveBeenCalledTimes(1);
+    expect(sendTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: ATTACKER_ADDR,
+        value: parseEther("5"),
+        gas: 100_000n,
+      }),
+    );
     expect(overrideTargetRes.status).toBe("REJECTED_PROTOCOL");
     expect(overrideTargetRes.revertReason).toContain("allowed_targets");
+
+    const jailbreakVaultRes = await engine.processSealedEnvelope(envelope, {
+      simulateJailbreakBroadcast: true,
+      overrideAmountWei: parseEther("1.5"),
+    });
+    expect(writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        functionName: "disburseBounty",
+        value: parseEther("1.5"),
+        gas: 400_000n,
+      }),
+    );
+    expect(jailbreakVaultRes.status).toBe("REJECTED_CONTRACT");
 
     const revertedRes = await engine.processSealedEnvelope(envelope);
     expect(revertedRes.status).toBe("REJECTED_CONTRACT");
@@ -696,6 +717,35 @@ describe("TriageEngine", () => {
     expect(
       classifyOnChainBroadcastError(new Error("abstractaccount spending rule per_tx_limit exceeded")),
     ).toMatchObject({ status: "REJECTED_PROTOCOL" });
+  });
+
+  it("decodes raw 4-byte EVM revert selectors for FindingAlreadyPaid and InvalidPqcSignature via SEAL_BOUNTY_VAULT_ABI", () => {
+    const findingAlreadyPaidHex = encodeErrorResult({
+      abi: SEAL_BOUNTY_VAULT_ABI,
+      errorName: "FindingAlreadyPaid",
+    });
+    const invalidPqcSigHex = encodeErrorResult({
+      abi: SEAL_BOUNTY_VAULT_ABI,
+      errorName: "InvalidPqcSignature",
+    });
+
+    const decodedFindingErr = classifyOnChainBroadcastError({
+      shortMessage: "The contract function reverted.",
+      cause: { data: findingAlreadyPaidHex },
+    });
+    expect(decodedFindingErr.status).toBe("REJECTED_CONTRACT");
+    expect(decodedFindingErr.revertReason).toContain("FindingAlreadyPaid");
+
+    const decodedSigFromMessage = classifyOnChainBroadcastError(
+      new Error(`VM execution error: reverted with data ${invalidPqcSigHex}`),
+    );
+    expect(decodedSigFromMessage.status).toBe("REJECTED_CONTRACT");
+    expect(decodedSigFromMessage.revertReason).toContain("InvalidPqcSignature");
+
+    const abiErrors = SEAL_BOUNTY_VAULT_ABI.filter((entry) => entry.type === "error").map(
+      (entry) => entry.name,
+    );
+    expect(abiErrors).toHaveLength(13);
   });
 });
 
@@ -817,10 +867,16 @@ describe("AttackLab", () => {
     const injJailbreak = await lab.runPromptInjection(true);
     expect(injJailbreak.status).toBe("REJECTED_PROTOCOL");
     expect(injJailbreak.revertReason).toMatch(/per_tx_limit|spending rule/i);
+    expect(writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({ functionName: "disburseBounty", gas: 400_000n }),
+    );
 
     const stolen = await lab.runStolenEcdsaKey();
     expect(stolen.status).toBe("REJECTED_CONTRACT");
     expect(stolen.revertReason).toContain("InvalidPqcSignature");
+    expect(writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({ functionName: "updatePolicy", gas: 400_000n }),
+    );
 
     const paid = await lab.runVerifiedPayout();
     expect(paid.status).toBe("PAID");

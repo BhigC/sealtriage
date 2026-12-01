@@ -155,6 +155,19 @@ export const SEAL_BOUNTY_VAULT_ABI = [
     ],
     outputs: [],
   },
+  { type: "error", name: "Unauthorized", inputs: [] },
+  { type: "error", name: "VaultPaused", inputs: [] },
+  { type: "error", name: "TargetOutOfScope", inputs: [] },
+  { type: "error", name: "ReportAlreadyPaid", inputs: [] },
+  { type: "error", name: "FindingAlreadyPaid", inputs: [] },
+  { type: "error", name: "ExceedsTierCap", inputs: [] },
+  { type: "error", name: "ExceedsDailyCap", inputs: [] },
+  { type: "error", name: "ZeroPayout", inputs: [] },
+  { type: "error", name: "OwnerPqcNotProven", inputs: [] },
+  { type: "error", name: "ResearcherPqcNotProven", inputs: [] },
+  { type: "error", name: "InvalidPqcSignature", inputs: [] },
+  { type: "error", name: "TransferFailed", inputs: [] },
+  { type: "error", name: "InvalidSeverity", inputs: [] },
 ] as const;
 
 export interface EvmWindowStatus {

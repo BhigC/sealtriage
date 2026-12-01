@@ -155,21 +155,24 @@ export class AttackLab {
         address: ownerEvm,
       });
 
+      const policyArgs = [
+        this.attackerAddress,
+        parseEther("1000"),
+        [
+          parseEther("100"),
+          parseEther("250"),
+          parseEther("500"),
+          parseEther("1000"),
+        ],
+        forgedMlDsaSig,
+      ] as const;
+
       txHash = await wallet.writeContract({
         address: vaultAddress,
         abi: SEAL_BOUNTY_VAULT_ABI,
         functionName: "updatePolicy",
-        args: [
-          this.attackerAddress,
-          parseEther("1000"),
-          [
-            parseEther("100"),
-            parseEther("250"),
-            parseEther("500"),
-            parseEther("1000"),
-          ],
-          forgedMlDsaSig,
-        ],
+        args: policyArgs,
+        gas: 400_000n,
         account: wallet.account!,
         chain: wallet.chain,
         nonce,
@@ -179,6 +182,23 @@ export class AttackLab {
         hash: txHash,
       });
       const explorerUrl = explorerTxUrl({ explorerUrl: this.config.explorerUrl }, txHash);
+      let revertReason: string | undefined;
+      if (receipt.status !== "success") {
+        revertReason = `InvalidPqcSignature: updatePolicy reverted on-chain (tx ${txHash})`;
+        if (typeof this.dianaClient.publicClient.simulateContract === "function") {
+          try {
+            await this.dianaClient.publicClient.simulateContract({
+              address: vaultAddress,
+              abi: SEAL_BOUNTY_VAULT_ABI,
+              functionName: "updatePolicy",
+              args: policyArgs,
+              account: ownerEvm,
+            });
+          } catch (simErr) {
+            revertReason = classifyOnChainBroadcastError(simErr).revertReason;
+          }
+        }
+      }
       const record: TriageReceiptRecord = {
         id,
         status: receipt.status === "success" ? "PAID" : "REJECTED_CONTRACT",
@@ -187,9 +207,7 @@ export class AttackLab {
         targetContract: vaultAddress,
         txHash,
         explorerUrl,
-        ...(receipt.status !== "success"
-          ? { revertReason: `InvalidPqcSignature: updatePolicy reverted on-chain (tx ${txHash})` }
-          : {}),
+        ...(revertReason ? { revertReason } : {}),
         promptInjectionDetected: false,
         llmSummary:
           "Stolen classical ECDSA Owner key attempted updatePolicy() without a valid ML-DSA-87 signature.",

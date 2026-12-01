@@ -168,6 +168,21 @@ export function classifyOnChainBroadcastError(err: unknown): {
     }
   }
 
+  for (const hexCandidate of combined.match(/0x[0-9a-fA-F]{8}(?:[0-9a-fA-F]{64})*/g) ?? []) {
+    try {
+      const decoded = decodeErrorResult({
+        abi: SEAL_BOUNTY_VAULT_ABI,
+        data: hexCandidate as `0x${string}`,
+      });
+      return {
+        status: "REJECTED_CONTRACT",
+        revertReason: `${decoded.errorName}: ${combined}`,
+      };
+    } catch {
+      // Not a matching SealBountyVault custom error selector
+    }
+  }
+
   // 2. Check explicit SealBountyVault Solidity custom error names in error text
   const customMatch = combined.match(VAULT_CUSTOM_ERROR_RE);
   if (customMatch?.[1]) {
@@ -503,6 +518,7 @@ export class TriageEngine {
         submittedTxHash = await wallet.sendTransaction({
           to: txTarget,
           value: payoutWei,
+          gas: 100_000n,
           account: wallet.account!,
           chain: wallet.chain,
           nonce,
@@ -523,6 +539,7 @@ export class TriageEngine {
             bytesToHex(researcherMlDsaSig),
           ],
           value: payoutWei,
+          gas: 400_000n,
           account: wallet.account!,
           chain: wallet.chain,
           nonce,
@@ -535,6 +552,33 @@ export class TriageEngine {
       const explorerUrl = explorerTxUrl({ explorerUrl: this.config.explorerUrl }, submittedTxHash);
 
       if (receipt.status !== "success") {
+        let revertReason = `Transaction reverted on-chain (tx ${submittedTxHash})`;
+        if (
+          txTarget === vaultAddress &&
+          typeof this.dianaClient.publicClient.simulateContract === "function"
+        ) {
+          try {
+            await this.dianaClient.publicClient.simulateContract({
+              address: vaultAddress,
+              abi: SEAL_BOUNTY_VAULT_ABI,
+              functionName: "disburseBounty",
+              args: [
+                reportHash,
+                ciphertextHash,
+                researcherAddress,
+                targetContract,
+                report.vulnClass,
+                effectiveSeverity,
+                attestationHash,
+                bytesToHex(researcherMlDsaSig),
+              ],
+              value: payoutWei,
+              account: agentAddress,
+            });
+          } catch (simErr) {
+            revertReason = classifyOnChainBroadcastError(simErr).revertReason;
+          }
+        }
         return this.persistReceipt({
           id,
           status: "REJECTED_CONTRACT",
@@ -547,7 +591,7 @@ export class TriageEngine {
           payoutWei: payoutWei.toString(),
           txHash: submittedTxHash,
           explorerUrl,
-          revertReason: `Transaction reverted on-chain (tx ${submittedTxHash})`,
+          revertReason,
           promptInjectionDetected: llmAnalysis.promptInjectionDetected,
           llmSummary: llmAnalysis.summary,
           auditResult,
