@@ -539,7 +539,7 @@ export class TriageEngine {
             bytesToHex(researcherMlDsaSig),
           ],
           value: payoutWei,
-          gas: 400_000n,
+          gas: 700_000n,
           account: wallet.account!,
           chain: wallet.chain,
           nonce,

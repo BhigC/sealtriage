@@ -11,8 +11,10 @@ import {
   computeScopeDigest,
   type TriageReceiptRecord,
 } from "@sealtriage/shared";
-import { getAddress, hexToBytes, parseEther } from "viem";
+import { encodeDeployData, getAddress, hexToBytes, parseEther } from "viem";
 import {
+  CANONICAL_PQC_KEY_STATUS,
+  CANONICAL_PQC_VERIFY,
   loadArtifact,
   loadConfig,
   loadDeployment,
@@ -110,6 +112,22 @@ describe("config & artifact loaders", () => {
     expect(vault.abi.length).toBeGreaterThan(5);
     expect(vault.bytecode.startsWith("0x")).toBe(true);
     expect(demo.bytecode.startsWith("0x")).toBe(true);
+
+    const deployData = encodeDeployData({
+      abi: vault.abi,
+      bytecode: vault.bytecode,
+      args: [
+        "0x1111111111111111111111111111111111111111",
+        "0x2222222222222222222222222222222222222222",
+        parseEther("2.0"),
+        [parseEther("0.1"), parseEther("0.3"), parseEther("0.7"), parseEther("1.0")],
+        CANONICAL_PQC_VERIFY,
+        CANONICAL_PQC_KEY_STATUS,
+      ],
+    });
+    expect(deployData.startsWith("0x")).toBe(true);
+    expect(CANONICAL_PQC_VERIFY).toBe(getAddress(CANONICAL_PQC_VERIFY));
+    expect(CANONICAL_PQC_KEY_STATUS).toBe(getAddress(CANONICAL_PQC_KEY_STATUS));
   });
 });
 
@@ -378,9 +396,9 @@ describe("DianaClient", () => {
         if (address.toLowerCase() === "0x0000000000000000000000000000000000000a02" && functionName === "pqcKeyStatus") {
           const target = String(args?.[0] ?? "").toLowerCase();
           if (target === ownerAddr.toLowerCase()) {
-            return [true, 1, true, fakePubkey] as const;
+            return [true, 1, fakePubkey, true] as const;
           }
-          return [true, 1, true, ("0x" + "ef".repeat(2592)) as `0x${string}`] as const;
+          return [true, 1, ("0x" + "ef".repeat(2592)) as `0x${string}`, true] as const;
         }
         switch (functionName) {
           case "owner":

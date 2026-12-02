@@ -22,7 +22,7 @@ interface IQorePQC {
         returns (
             bool registered,
             uint8 algorithmId,
-            bool possessionProven,
-            bytes memory pubkey
+            bytes memory pubkey,
+            bool possessionProven
         );
 }

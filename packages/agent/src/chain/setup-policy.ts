@@ -488,7 +488,8 @@ export async function setupDianaPolicy(
     currentAgentWin.allowedTargets.length === 1 &&
     currentAgentWin.allowedTargets[0]?.toLowerCase() === vaultAddress.toLowerCase() &&
     currentAgentWin.remainingTxs >= 10 &&
-    currentAgentWin.remainingBlocks >= 500;
+    currentAgentWin.remainingBlocks >= 500 &&
+    BigInt(currentAgentWin.remainingValueUqor) >= 1_500_000n;
 
   if (!windowMatches) {
     const windowMsg = openEvmWindowMsg(buildScopedWindowParams(vaultAddress, agent.cosmos));

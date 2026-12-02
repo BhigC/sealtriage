@@ -303,7 +303,7 @@ export class PqcAuditor {
       let resolvedKeyStatus = pqStatusRes.keyStatus;
       if (precompileCall.data) {
         try {
-          const [registered, algorithmId, possessionProven, pubkey] =
+          const [registered, algorithmId, pubkey, possessionProven] =
             decodeFunctionResult({
               abi: QORE_PQC_4TUPLE_ABI,
               functionName: "pqcKeyStatus",

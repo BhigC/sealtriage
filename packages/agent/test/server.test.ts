@@ -184,7 +184,7 @@ describe("Express Agent API (createAgentApp)", () => {
             data: encodeFunctionResult({
               abi: QORE_PQC_4TUPLE_ABI,
               functionName: "pqcKeyStatus",
-              result: [true, 1, true, researcherPubHex],
+              result: [true, 1, researcherPubHex, true],
             }),
           };
         }
@@ -207,7 +207,7 @@ describe("Express Agent API (createAgentApp)", () => {
             address.toLowerCase() === "0x0000000000000000000000000000000000000a02" &&
             functionName === "pqcKeyStatus"
           ) {
-            return [true, 1, true, researcherPubHex];
+            return [true, 1, researcherPubHex, true];
           }
           switch (functionName) {
             case "owner":

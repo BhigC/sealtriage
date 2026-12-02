@@ -451,6 +451,9 @@ contract SealBountyVault {
         if (!success || data.length < 160) {
             return (false, 0, false, "");
         }
-        return abi.decode(data, (bool, uint8, bool, bytes));
+        (registered, algorithmId, pubkey, possessionProven) = abi.decode(
+            data,
+            (bool, uint8, bytes, bool)
+        );
     }
 }

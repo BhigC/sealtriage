@@ -68,11 +68,11 @@ contract MockQorePQC is IQorePQC {
         returns (
             bool registered,
             uint8 algorithmId,
-            bool possessionProven,
-            bytes memory pubkey
+            bytes memory pubkey,
+            bool possessionProven
         )
     {
         KeyRecord storage rec = _keys[account];
-        return (rec.registered, rec.algorithmId, rec.possessionProven, rec.pubkey);
+        return (rec.registered, rec.algorithmId, rec.pubkey, rec.possessionProven);
     }
 }

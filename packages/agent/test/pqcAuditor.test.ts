@@ -52,8 +52,8 @@ function makeMockPublicClient(opts: {
           result: [
             pqcKeyStatus.registered,
             pqcKeyStatus.algorithmId,
-            pqcKeyStatus.possessionProven,
             pqcKeyStatus.pubkeyHex,
+            pqcKeyStatus.possessionProven,
           ],
         });
         return { data: encoded };
@@ -73,8 +73,8 @@ function makeMockPublicClient(opts: {
         return [
           pqcKeyStatus.registered,
           pqcKeyStatus.algorithmId,
-          pqcKeyStatus.possessionProven,
           pqcKeyStatus.pubkeyHex,
+          pqcKeyStatus.possessionProven,
         ];
       }
       throw new Error(`Unexpected readContract: ${functionName}`);
@@ -353,7 +353,7 @@ describe("QoreMcpClient transport and fallback", () => {
             const encoded = encodeFunctionResult({
               abi: QORE_PQC_4TUPLE_ABI,
               functionName: "pqcKeyStatus",
-              result: [true, 1, true, "0x1234"],
+              result: [true, 1, "0x1234", true],
             });
             return new Response(
               JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: encoded }),

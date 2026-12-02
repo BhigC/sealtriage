@@ -7,8 +7,8 @@ import { getAddress, isAddress, type Abi } from "viem";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "../../..");
 
-export const CANONICAL_PQC_VERIFY = "0x0000000000000000000000000000000000000A01" as const;
-export const CANONICAL_PQC_KEY_STATUS = "0x0000000000000000000000000000000000000A02" as const;
+export const CANONICAL_PQC_VERIFY = "0x0000000000000000000000000000000000000a01" as const;
+export const CANONICAL_PQC_KEY_STATUS = "0x0000000000000000000000000000000000000a02" as const;
 
 export const DEFAULT_CHAIN_ID = "qorechain-diana";
 export const DEFAULT_EVM_CHAIN_ID = 9800;

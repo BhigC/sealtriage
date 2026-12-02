@@ -111,7 +111,7 @@ function makeMockDianaClient(opts: {
             data: encodeFunctionResult({
               abi: QORE_PQC_4TUPLE_ABI,
               functionName: "pqcKeyStatus",
-              result: [researcherRegistered, 1, researcherPossessionProven, researcherPubkeyHex],
+              result: [researcherRegistered, 1, researcherPubkeyHex, researcherPossessionProven],
             }),
           };
         }
@@ -119,7 +119,7 @@ function makeMockDianaClient(opts: {
           data: encodeFunctionResult({
             abi: QORE_PQC_4TUPLE_ABI,
             functionName: "pqcKeyStatus",
-            result: [true, 1, true, "0x1234"],
+            result: [true, 1, "0x1234", true],
           }),
         };
       }
@@ -146,9 +146,9 @@ function makeMockDianaClient(opts: {
         ) {
           const target = String(args?.[0] ?? "").toLowerCase();
           if (target === researcherAddress.toLowerCase()) {
-            return [researcherRegistered, 1, researcherPossessionProven, researcherPubkeyHex];
+            return [researcherRegistered, 1, researcherPubkeyHex, researcherPossessionProven];
           }
-          return [true, 1, true, "0x1234"];
+          return [true, 1, "0x1234", true];
         }
         throw new Error(`Unexpected readContract: ${functionName}`);
       },
@@ -635,7 +635,7 @@ describe("TriageEngine", () => {
       expect.objectContaining({
         functionName: "disburseBounty",
         value: parseEther("1.5"),
-        gas: 400_000n,
+        gas: 700_000n,
       }),
     );
     expect(jailbreakVaultRes.status).toBe("REJECTED_CONTRACT");
@@ -868,7 +868,7 @@ describe("AttackLab", () => {
     expect(injJailbreak.status).toBe("REJECTED_PROTOCOL");
     expect(injJailbreak.revertReason).toMatch(/per_tx_limit|spending rule/i);
     expect(writeContract).toHaveBeenCalledWith(
-      expect.objectContaining({ functionName: "disburseBounty", gas: 400_000n }),
+      expect.objectContaining({ functionName: "disburseBounty", gas: 700_000n }),
     );
 
     const stolen = await lab.runStolenEcdsaKey();

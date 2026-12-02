@@ -71,8 +71,8 @@ export const QORE_PQC_4TUPLE_ABI = [
     outputs: [
       { name: "registered", type: "bool" },
       { name: "algorithmId", type: "uint8" },
-      { name: "possessionProven", type: "bool" },
       { name: "pubkey", type: "bytes" },
+      { name: "possessionProven", type: "bool" },
     ],
   },
 ] as const;
@@ -517,7 +517,7 @@ export class DianaClient {
   async getPqcKeyStatusOnChain(evmAddress: `0x${string}`): Promise<PqcKeyStatusOnChain> {
     const checksummed = getAddress(evmAddress);
     try {
-      const [registered, algorithmId, possessionProven, pubkey] = await this.publicClient.readContract({
+      const [registered, algorithmId, pubkey, possessionProven] = await this.publicClient.readContract({
         address: this.pqcKeyStatusAddr,
         abi: QORE_PQC_4TUPLE_ABI,
         functionName: "pqcKeyStatus",
