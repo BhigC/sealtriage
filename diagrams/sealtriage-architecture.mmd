@@ -1,0 +1,11 @@
+graph LR
+    RES["Researcher"] -->|"ML-DSA-87 sign + QoreSeal ML-KEM-1024"| AGT["Triage Agent"]
+    AGT <-->|"PQC bytecode, 0x0A02 & window audit"| MCP["QoreChain MCP + Diana RPC"]
+    AGT -->|"Sandboxed LLM + disburseBounty()"| GATE["QoreChain Protocol Gate"]
+    GATE -->|"x/abstractaccount + MsgOpenEVMWindow allowed_targets"| VAULT["SealBountyVault"]
+    VAULT <-->|"pqcVerify + pqcKeyStatus"| PRE["Precompiles 0x0A01 & 0x0A02"]
+    VAULT -->|"0.7 QOR payout (paidFindings, tierCaps, dailyCap)"| PAY["Researcher Payout"]
+    OWN["Program Owner"] -->|"ML-DSA-87 cold root: MsgOpen/CloseEVMWindow"| GATE
+    OWN -->|"ML-DSA-87 signed updatePolicy / setTargetScope"| VAULT
+    JAIL["Jailbroken Agent"] -.->|"Blocked: L1 guard, allowed_targets & ExceedsTierCap"| GATE
+    ECDSA["Stolen ECDSA Key"] -.->|"Reverted: InvalidPqcSignature (0x0A01)"| VAULT
