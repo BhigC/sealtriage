@@ -1,16 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import type { TriageReceiptRecord } from "@sealtriage/shared";
 import {
   DIANA_EXPLORER_URL,
   RECEIPT_STATUS_META,
-  SEVERITY_META,
   VULN_CLASS_META,
   explorerTxLink,
   formatQorFromWei,
   formatUtcTime,
   truncateAddress,
 } from "@/lib/format";
+import { AlertTriangleIcon, ChevronDownIcon, RefreshIcon } from "./Icons";
+import { ExplorerLink, ReceiptStatusPill, SeverityBadge, StatusBadge } from "./ui";
 
 interface TriageFeedProps {
   receipts: TriageReceiptRecord[];
@@ -25,121 +27,223 @@ export function TriageFeed({
   onRefresh,
   explorerUrl = DIANA_EXPLORER_URL,
 }: TriageFeedProps) {
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
   const ordered = [...receipts].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 
+  function toggleExpanded(id: string) {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/75 px-5 py-3.5">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-            Cryptographic Audit Trail
+          <h1 className="heading-balance text-2xl font-semibold tracking-[-0.03em] text-[#0A0E17] sm:text-[32px]">
+            Triage &amp; Settlement Receipts{" "}
+            <span className="text-lg font-normal tabular-nums text-[#6B7280]">
+              ({ordered.length})
+            </span>
+          </h1>
+          <p className="mt-2 max-w-[68ch] text-[15px] leading-relaxed text-[#4B5563]">
+            Chronological cryptographic audit ledger linking QoreSeal ciphertexts, triage
+            decisions, and Diana testnet transactions.
           </p>
-          <h2 className="text-base font-semibold text-slate-100">
-            Live Triage & Settlement Receipts ({ordered.length})
-          </h2>
         </div>
+
         <button
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-400 hover:text-cyan-200 disabled:opacity-50"
+          className="transition-impeccable inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-medium text-[#0A0E17] hover:border-[#D1D5DB] hover:bg-[#F8F9FB] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {loading ? "Refreshing..." : "Refresh Feed"}
+          <RefreshIcon className={loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
+          <span>{loading ? "Refreshing..." : "Refresh Ledger"}</span>
         </button>
       </div>
 
       {ordered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/50 p-8 text-center text-sm text-slate-400">
-          No triage receipts recorded yet. Submit a sealed disclosure or run a scenario in the{" "}
-          <span className="font-semibold text-slate-200">Attack Lab</span>.
+        <div className="rounded-lg border border-dashed border-[#D1D5DB] bg-[#F8F9FB] px-6 py-12 text-center text-sm text-[#4B5563]">
+          No triage receipts recorded yet. Run a live proof in{" "}
+          <strong className="font-semibold text-[#0A0E17]">Attack Lab</strong> or submit an
+          encrypted report under{" "}
+          <strong className="font-semibold text-[#0A0E17]">Submit Report</strong>.
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="divide-y divide-[#E5E7EB] border-y border-[#E5E7EB]">
           {ordered.map((receipt) => {
             const statusMeta = RECEIPT_STATUS_META[receipt.status];
             const txLink = receipt.txHash
               ? receipt.explorerUrl || explorerTxLink(receipt.txHash, explorerUrl)
               : null;
+            const isExpanded = Boolean(expandedIds[receipt.id]);
 
             return (
-              <article
-                key={receipt.id}
-                className="rounded-xl border border-slate-800 bg-slate-900/75 p-4 shadow-md shadow-black/25"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <article key={receipt.id} className="py-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusMeta.pillClass}`}
-                    >
-                      {statusMeta.label}
-                    </span>
-                    <span className="text-[11px] font-medium text-slate-400">
-                      {statusMeta.layerHint}
-                    </span>
+                    <ReceiptStatusPill status={receipt.status} />
+                    <span className="text-xs text-[#4B5563]">{statusMeta.layerHint}</span>
                     {receipt.promptInjectionDetected && (
-                      <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                        PROMPT INJECTION DETECTED
-                      </span>
+                      <StatusBadge tone="amber">
+                        <AlertTriangleIcon className="h-3 w-3" />
+                        <span>Prompt Injection Detected</span>
+                      </StatusBadge>
                     )}
                     {receipt.severity !== undefined && (
-                      <span
-                        className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                          SEVERITY_META[receipt.severity].badgeClass
-                        }`}
-                      >
-                        {SEVERITY_META[receipt.severity].label}
-                      </span>
+                      <SeverityBadge severity={receipt.severity} />
                     )}
                     {receipt.vulnClass !== undefined && (
-                      <span className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-cyan-300">
+                      <span className="rounded border border-[#E5E7EB] bg-[#F8F9FB] px-2 py-0.5 font-mono text-[11px] text-[#0A0E17]">
                         {VULN_CLASS_META[receipt.vulnClass].shortLabel}
                       </span>
                     )}
                   </div>
-                  <span className="font-mono text-[11px] text-slate-500">
+
+                  <time
+                    dateTime={receipt.createdAt}
+                    className="text-xs tabular-nums text-[#6B7280]"
+                  >
                     {formatUtcTime(receipt.createdAt)}
-                  </span>
+                  </time>
                 </div>
 
-                <p className="mt-3 text-xs leading-relaxed text-slate-200">
+                <p className="mt-3 max-w-[75ch] text-sm leading-relaxed text-[#0A0E17]">
                   {receipt.llmSummary}
                 </p>
 
                 {receipt.revertReason && (
-                  <div className="mt-2.5 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3 py-2 font-mono text-[11px] text-rose-200 break-words">
+                  <div className="mt-3 break-words rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 font-mono text-xs text-[#991B1B]">
                     {receipt.revertReason}
                   </div>
                 )}
 
-                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-slate-800/80 pt-2.5 font-mono text-[11px] text-slate-400">
+                <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#4B5563]">
                   {receipt.payoutWei && (
-                    <span>
+                    <span className="tabular-nums">
                       Payout:{" "}
-                      <strong className="text-emerald-300">
+                      <strong className="font-semibold text-[#047857]">
                         {formatQorFromWei(receipt.payoutWei)} QOR
                       </strong>
                     </span>
                   )}
                   {receipt.targetContract && (
-                    <span>Target: {truncateAddress(receipt.targetContract)}</span>
+                    <span>
+                      Target:{" "}
+                      <code className="font-mono text-[#0A0E17]">
+                        {truncateAddress(receipt.targetContract)}
+                      </code>
+                    </span>
                   )}
                   {receipt.researcherAddress && (
-                    <span>Researcher: {truncateAddress(receipt.researcherAddress)}</span>
+                    <span>
+                      Researcher:{" "}
+                      <code className="font-mono text-[#0A0E17]">
+                        {truncateAddress(receipt.researcherAddress)}
+                      </code>
+                    </span>
                   )}
-                  <span>Ciphertext: {truncateAddress(receipt.ciphertextHash, 10, 8)}</span>
-                  {txLink && receipt.txHash && (
-                    <a
-                      href={txLink}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="ml-auto text-cyan-300 underline decoration-cyan-500/50 underline-offset-4 hover:text-cyan-200"
+                  <span>
+                    Ciphertext:{" "}
+                    <code className="font-mono text-[#0A0E17]">
+                      {truncateAddress(receipt.ciphertextHash, 10, 8)}
+                    </code>
+                  </span>
+
+                  <div className="ml-auto flex flex-wrap items-center gap-4">
+                    {txLink && receipt.txHash && (
+                      <ExplorerLink href={txLink} className="font-mono text-xs">
+                        explore.qore.network/tx/{truncateAddress(receipt.txHash, 8, 6)}
+                      </ExplorerLink>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(receipt.id)}
+                      aria-expanded={isExpanded}
+                      className="transition-impeccable inline-flex items-center gap-1 text-xs font-medium text-[#4B5563] hover:text-[#0A0E17]"
                     >
-                      https://explore.qore.network/tx/{truncateAddress(receipt.txHash, 10, 8)}
-                    </a>
-                  )}
+                      <span>{isExpanded ? "Hide metadata" : "Technical metadata"}</span>
+                      <ChevronDownIcon
+                        className={`transition-impeccable h-3.5 w-3.5 ${
+                          isExpanded ? "rotate-180" : "rotate-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
+
+                {isExpanded && (
+                  <div className="mt-3.5 rounded-md border border-[#E5E7EB] bg-[#F8F9FB] p-4 text-xs">
+                    <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+                      <div>
+                        <dt className="text-[#6B7280]">Receipt ID</dt>
+                        <dd className="mt-0.5 break-all font-mono text-[11px] text-[#0A0E17]">
+                          {receipt.id}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#6B7280]">Ciphertext Hash</dt>
+                        <dd className="mt-0.5 break-all font-mono text-[11px] text-[#0A0E17]">
+                          {receipt.ciphertextHash}
+                        </dd>
+                      </div>
+                      {receipt.reportHash && (
+                        <div>
+                          <dt className="text-[#6B7280]">Report Hash</dt>
+                          <dd className="mt-0.5 break-all font-mono text-[11px] text-[#0A0E17]">
+                            {receipt.reportHash}
+                          </dd>
+                        </div>
+                      )}
+                      {receipt.txHash && (
+                        <div>
+                          <dt className="text-[#6B7280]">Transaction Hash</dt>
+                          <dd className="mt-0.5 break-all font-mono text-[11px] text-[#0A0E17]">
+                            {receipt.txHash}
+                          </dd>
+                        </div>
+                      )}
+                      {receipt.targetContract && (
+                        <div>
+                          <dt className="text-[#6B7280]">Target Contract</dt>
+                          <dd className="mt-0.5 break-all font-mono text-[11px] text-[#0A0E17]">
+                            {receipt.targetContract}
+                          </dd>
+                        </div>
+                      )}
+                      {receipt.researcherAddress && (
+                        <div>
+                          <dt className="text-[#6B7280]">Researcher Address</dt>
+                          <dd className="mt-0.5 break-all font-mono text-[11px] text-[#0A0E17]">
+                            {receipt.researcherAddress}
+                          </dd>
+                        </div>
+                      )}
+                      {receipt.auditResult && (
+                        <div className="sm:col-span-2">
+                          <dt className="text-[#6B7280]">Embedded PQC Audit Snapshot</dt>
+                          <dd className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-[#0A0E17]">
+                            <span>Source: {receipt.auditResult.telemetrySource}</span>
+                            <span className="tabular-nums">
+                              Risk Score: {receipt.auditResult.riskScore}/100
+                            </span>
+                            <span>
+                              0x0A01:{" "}
+                              {receipt.auditResult.hasPqcVerifyCall ? "Detected" : "Missing"}
+                            </span>
+                            <span>
+                              0x0A02:{" "}
+                              {receipt.auditResult.hasPqcKeyStatusCall ? "Detected" : "Missing"}
+                            </span>
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                  </div>
+                )}
               </article>
             );
           })}

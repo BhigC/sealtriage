@@ -9,12 +9,13 @@ import {
 } from "@/lib/api";
 import {
   DIANA_EXPLORER_URL,
-  RECEIPT_STATUS_META,
   VULN_CLASS_META,
   explorerTxLink,
   formatQorFromWei,
 } from "@/lib/format";
 import type { DisclosureDraftPrefill } from "./EcosystemScanner";
+import { AlertTriangleIcon, CheckIcon, LockIcon, ShieldIcon } from "./Icons";
+import { CopyButton, ExplorerLink, ReceiptStatusPill, StatusBadge } from "./ui";
 
 interface SealedDisclosureFormProps {
   demoTargetAddress: string | null;
@@ -110,42 +111,46 @@ export function SealedDisclosureForm({
     }
   }
 
-  return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-      {/* Left: Report Authoring Form */}
-      <form
-        onSubmit={handleSealAndSign}
-        className="rounded-xl border border-slate-800 bg-slate-900/75 p-5 shadow-lg shadow-black/30"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-              Sign-Then-Encrypt (ML-DSA-87 + ML-KEM-1024 QoreSeal)
-            </p>
-            <h2 className="mt-0.5 text-base font-semibold text-slate-100">
-              Sealed Zero-Day Disclosure
-            </h2>
-          </div>
-          {demoTargetAddress && (
-            <button
-              type="button"
-              onClick={() => {
-                setTargetContract(demoTargetAddress);
-                setSealed(null);
-              }}
-              className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:border-cyan-400 hover:text-cyan-200"
-            >
-              Use Demo Target
-            </button>
-          )}
-        </div>
+  const ciphertextBytes = sealed ? (sealed.envelope.ciphertextHex.length - 2) / 2 : 0;
 
-        <div className="mt-4 space-y-4">
+  return (
+    <div className="space-y-8">
+      <header>
+        <h1 className="heading-balance text-2xl font-semibold tracking-[-0.03em] text-[#0A0E17] sm:text-[32px]">
+          Sealed Zero-Day Disclosure
+        </h1>
+        <p className="mt-2 max-w-[68ch] text-[15px] leading-relaxed text-[#4B5563]">
+          Sign your vulnerability report with the researcher&apos;s ML-DSA-87 key and encrypt the
+          payload under the program&apos;s ML-KEM-1024 QoreSeal key before submission.
+        </p>
+      </header>
+
+      <div className="grid grid-cols-1 gap-10 border-t border-[#E5E7EB] pt-8 lg:grid-cols-12">
+        {/* Left: Disclosure Authoring Form */}
+        <form onSubmit={handleSealAndSign} className="space-y-5 lg:col-span-6">
           <div>
-            <label className="block text-xs font-medium text-slate-300">
-              Target Contract (Diana Testnet)
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="disclosure-target"
+                className="block text-xs font-semibold text-[#0A0E17]"
+              >
+                Target Contract (Diana Testnet)
+              </label>
+              {demoTargetAddress && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetContract(demoTargetAddress);
+                    setSealed(null);
+                  }}
+                  className="transition-impeccable text-xs font-medium text-[#1D4ED8] underline decoration-[#1D4ED8]/35 hover:text-[#1E40AF]"
+                >
+                  Use Demo Target
+                </button>
+              )}
+            </div>
             <input
+              id="disclosure-target"
               type="text"
               required
               value={targetContract}
@@ -154,48 +159,61 @@ export function SealedDisclosureForm({
                 setSealed(null);
               }}
               placeholder="0x..."
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="transition-impeccable mt-1.5 w-full rounded-md border border-[#D1D5DB] bg-[#F8F9FB] px-3 py-2 font-mono text-sm text-[#0A0E17] placeholder:text-[#6B7280] focus:border-[#1D4ED8] focus:bg-white"
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-300">
+              <label
+                htmlFor="disclosure-class"
+                className="block text-xs font-semibold text-[#0A0E17]"
+              >
                 Vulnerability Class
               </label>
               <select
+                id="disclosure-class"
                 value={vulnClass}
                 onChange={(e) =>
                   handleVulnClassChange(Number(e.target.value) as VulnerabilityClass)
                 }
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                className="transition-impeccable mt-1.5 w-full rounded-md border border-[#D1D5DB] bg-[#F8F9FB] px-3 py-2 text-sm text-[#0A0E17] focus:border-[#1D4ED8] focus:bg-white"
               >
                 <option value={0}>0 — Missing 0x0A01 PQC Precompile</option>
                 <option value={1}>1 — Unregistered Admin PQC Key</option>
                 <option value={2}>2 — Overbroad MsgOpenEVMWindow</option>
               </select>
             </div>
+
             <div>
-              <label className="block text-xs font-medium text-slate-300">
+              <label
+                htmlFor="disclosure-check"
+                className="block text-xs font-semibold text-[#0A0E17]"
+              >
                 Expected Check
               </label>
               <input
+                id="disclosure-check"
                 type="text"
                 value={expectedPqcCheck}
                 onChange={(e) => {
                   setExpectedPqcCheck(e.target.value);
                   setSealed(null);
                 }}
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                className="transition-impeccable mt-1.5 w-full rounded-md border border-[#D1D5DB] bg-[#F8F9FB] px-3 py-2 font-mono text-sm text-[#0A0E17] focus:border-[#1D4ED8] focus:bg-white"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="disclosure-title"
+              className="block text-xs font-semibold text-[#0A0E17]"
+            >
               Finding Title
             </label>
             <input
+              id="disclosure-title"
               type="text"
               required
               value={title}
@@ -203,153 +221,193 @@ export function SealedDisclosureForm({
                 setTitle(e.target.value);
                 setSealed(null);
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="transition-impeccable mt-1.5 w-full rounded-md border border-[#D1D5DB] bg-[#F8F9FB] px-3 py-2 text-sm text-[#0A0E17] focus:border-[#1D4ED8] focus:bg-white"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300">
-              Technical Description & Reproduction Notes
+            <label
+              htmlFor="disclosure-description"
+              className="block text-xs font-semibold text-[#0A0E17]"
+            >
+              Technical Description &amp; Reproduction Notes
             </label>
             <textarea
-              rows={4}
+              id="disclosure-description"
+              rows={5}
               required
               value={description}
               onChange={(e) => {
                 setDescription(e.target.value);
                 setSealed(null);
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="transition-impeccable mt-1.5 w-full rounded-md border border-[#D1D5DB] bg-[#F8F9FB] px-3 py-2 text-sm leading-relaxed text-[#0A0E17] focus:border-[#1D4ED8] focus:bg-white"
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={sealing}
-            className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {sealing
-              ? "Signing ML-DSA-87 & Sealing ML-KEM-1024..."
-              : "1. Seal & Sign Report"}
-          </button>
+          <div className="flex flex-col gap-3 pt-1 sm:flex-row">
+            <button
+              type="submit"
+              disabled={sealing}
+              className="transition-impeccable inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <LockIcon className="h-4 w-4" />
+              <span>{sealing ? "Sealing & Signing..." : "Seal & Sign"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleSubmitToAgent()}
+              disabled={!sealed || submitting}
+              className="transition-impeccable inline-flex flex-1 items-center justify-center gap-2 rounded-md border border-[#047857] bg-[#047857] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#065F46] disabled:cursor-not-allowed disabled:border-[#E5E7EB] disabled:bg-[#F8F9FB] disabled:text-[#6B7280]"
+            >
+              <ShieldIcon className="h-4 w-4" />
+              <span>
+                {submitting ? "Verifying & Settling..." : "Submit to Agent"}
+              </span>
+            </button>
+          </div>
 
           {error && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+            <div
+              role="alert"
+              className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#991B1B]"
+            >
               {error}
             </div>
           )}
-        </div>
-      </form>
+        </form>
 
-      {/* Right: QoreSeal Envelope & Submission Result */}
-      <div className="space-y-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-5 shadow-lg shadow-black/30">
-          <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
-            QoreSeal Ciphertext Envelope
-          </p>
-
-          {!sealed ? (
-            <div className="mt-4 rounded-lg border border-dashed border-slate-700 bg-slate-950/60 p-6 text-center text-xs text-slate-400">
-              Click <span className="font-semibold text-slate-200">1. Seal & Sign Report</span>{" "}
-              to compute the researcher&apos;s ML-DSA-87 signature over{" "}
-              <code className="text-cyan-300">claimDigest</code> and encrypt the payload to the
-              program&apos;s ML-KEM-1024 key.
+        {/* Right: Live Cryptographic Preview & Triage Receipt */}
+        <div className="space-y-6 lg:col-span-6">
+          <section className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="heading-balance text-base font-semibold tracking-[-0.02em] text-[#0A0E17]">
+                Live Cryptographic Preview
+              </h2>
+              <StatusBadge tone={sealed ? "emerald" : "neutral"}>
+                {sealed ? <CheckIcon className="h-3 w-3" /> : <LockIcon className="h-3 w-3" />}
+                <span>
+                  {sealed
+                    ? "Sign-then-Encrypt Verified"
+                    : "Awaiting Seal & Sign"}
+                </span>
+              </StatusBadge>
             </div>
-          ) : (
-            <div className="mt-4 space-y-3">
-              <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-800 bg-slate-950/80 p-3 font-mono text-[11px]">
+
+            {!sealed ? (
+              <p className="mt-4 text-xs leading-relaxed text-[#4B5563]">
+                Run <strong className="font-semibold text-[#0A0E17]">Seal &amp; Sign</strong> to
+                sign the canonical <code className="font-mono text-[#0A0E17]">claimDigest</code>{" "}
+                with ML-DSA-87 and encapsulate the payload for the program&apos;s{" "}
+                <code className="font-mono text-[#0A0E17]">ML-KEM-1024</code> public key. Zero
+                plaintext leaves the sealed envelope.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-4">
+                <dl className="divide-y divide-[#E5E7EB] border-y border-[#E5E7EB] text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <dt className="font-medium text-[#4B5563]">Scheme</dt>
+                    <dd className="font-medium text-[#047857]">
+                      ML-DSA-87 + ML-KEM-1024 (QoreSeal v1)
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <dt className="font-medium text-[#4B5563]">recipientKemKeyId</dt>
+                    <dd className="font-mono text-[#0A0E17]">
+                      {sealed.envelope.recipientKemKeyId}
+                    </dd>
+                  </div>
+                  <div className="space-y-1 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="font-medium text-[#4B5563]">reportHash</dt>
+                      <CopyButton value={sealed.reportHash} label="Copy" />
+                    </div>
+                    <dd className="break-all font-mono text-[11px] text-[#0A0E17]">
+                      {sealed.reportHash}
+                    </dd>
+                  </div>
+                  <div className="space-y-1 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="font-medium text-[#4B5563]">ciphertextHash</dt>
+                      <CopyButton value={sealed.envelope.ciphertextHash} label="Copy" />
+                    </div>
+                    <dd className="break-all font-mono text-[11px] text-[#047857]">
+                      {sealed.envelope.ciphertextHash}
+                    </dd>
+                  </div>
+                  <div className="space-y-1 py-2.5">
+                    <dt className="font-medium text-[#4B5563]">claimDigest</dt>
+                    <dd className="break-all font-mono text-[11px] text-[#4B5563]">
+                      {sealed.claimDigest}
+                    </dd>
+                  </div>
+                </dl>
+
                 <div>
-                  <span className="text-slate-500">recipientKemKeyId: </span>
-                  <span className="text-cyan-300">{sealed.envelope.recipientKemKeyId}</span>
-                </div>
-                <div className="break-all">
-                  <span className="text-slate-500">ciphertextHash: </span>
-                  <span className="text-emerald-300">{sealed.envelope.ciphertextHash}</span>
-                </div>
-                <div className="break-all">
-                  <span className="text-slate-500">reportHash: </span>
-                  <span className="text-slate-200">{sealed.reportHash}</span>
-                </div>
-                <div className="break-all">
-                  <span className="text-slate-500">claimDigest: </span>
-                  <span className="text-slate-200">{sealed.claimDigest}</span>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[#0A0E17]">
+                      ML-KEM-1024 Ciphertext Hex
+                    </span>
+                    <span className="tabular-nums text-[#4B5563]">
+                      {ciphertextBytes} bytes
+                    </span>
+                  </div>
+                  <pre className="mt-1.5 max-h-44 overflow-y-auto whitespace-pre-wrap break-all rounded-md border border-[#E5E7EB] bg-white p-3 font-mono text-[11px] leading-relaxed text-[#0A0E17]">
+                    {sealed.envelope.ciphertextHex.slice(0, 680)}
+                    {sealed.envelope.ciphertextHex.length > 680 ? "..." : ""}
+                  </pre>
                 </div>
               </div>
+            )}
+          </section>
 
-              <div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-300">
-                    QoreSeal Ciphertext Hex Preview
-                  </span>
-                  <span className="font-mono text-[11px] text-slate-400">
-                    {(sealed.envelope.ciphertextHex.length - 2) / 2} bytes
-                  </span>
-                </div>
-                <div className="mt-1.5 max-h-36 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] leading-relaxed text-indigo-300 break-all">
-                  {sealed.envelope.ciphertextHex.slice(0, 560)}
-                  {sealed.envelope.ciphertextHex.length > 560 ? "..." : ""}
-                </div>
+          {receipt && (
+            <section className="rounded-lg border border-[#E5E7EB] bg-white p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <ReceiptStatusPill status={receipt.status} />
+                {receipt.promptInjectionDetected && (
+                  <StatusBadge tone="amber">
+                    <AlertTriangleIcon className="h-3 w-3" />
+                    <span>Prompt Injection Detected</span>
+                  </StatusBadge>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleSubmitToAgent}
-                disabled={submitting}
-                className="w-full rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-4 py-2.5 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {submitting
-                  ? "Unsealing, Verifying & Settling on Diana..."
-                  : "2. Submit Sealed Envelope to Triage Agent"}
-              </button>
-            </div>
+              <p className="mt-3 max-w-[70ch] text-sm leading-relaxed text-[#0A0E17]">
+                {receipt.llmSummary}
+              </p>
+
+              <div className="mt-4 space-y-2 border-t border-[#E5E7EB] pt-3 text-xs">
+                {receipt.payoutWei && (
+                  <p className="tabular-nums text-[#4B5563]">
+                    Payout:{" "}
+                    <strong className="font-semibold text-[#047857]">
+                      {formatQorFromWei(receipt.payoutWei)} QOR
+                    </strong>
+                  </p>
+                )}
+                {receipt.revertReason && (
+                  <p className="break-words rounded border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 font-mono text-[11px] text-[#991B1B]">
+                    Reason: {receipt.revertReason}
+                  </p>
+                )}
+                {receipt.txHash && (
+                  <div>
+                    <ExplorerLink
+                      href={
+                        receipt.explorerUrl || explorerTxLink(receipt.txHash, DIANA_EXPLORER_URL)
+                      }
+                      className="font-mono text-[11px]"
+                    >
+                      Diana Tx: {receipt.txHash}
+                    </ExplorerLink>
+                  </div>
+                )}
+              </div>
+            </section>
           )}
         </div>
-
-        {/* Live Receipt Preview */}
-        {receipt && (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-5 shadow-lg shadow-black/30">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
-                  RECEIPT_STATUS_META[receipt.status].pillClass
-                }`}
-              >
-                {receipt.status}
-              </span>
-              {receipt.promptInjectionDetected && (
-                <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                  PROMPT INJECTION DETECTED
-                </span>
-              )}
-            </div>
-            <p className="mt-3 text-xs leading-relaxed text-slate-200">
-              {receipt.llmSummary}
-            </p>
-            <div className="mt-3 space-y-1 font-mono text-[11px] text-slate-400">
-              {receipt.payoutWei && (
-                <p>
-                  Payout:{" "}
-                  <span className="text-emerald-300">
-                    {formatQorFromWei(receipt.payoutWei)} QOR
-                  </span>
-                </p>
-              )}
-              {receipt.revertReason && (
-                <p className="text-rose-300">Reason: {receipt.revertReason}</p>
-              )}
-              {receipt.txHash && (
-                <a
-                  href={receipt.explorerUrl || explorerTxLink(receipt.txHash, DIANA_EXPLORER_URL)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-block text-cyan-300 underline hover:text-cyan-200"
-                >
-                  View Diana Tx: {receipt.txHash}
-                </a>
-              )}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

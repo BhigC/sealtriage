@@ -13,6 +13,12 @@ import {
 } from "@/lib/api";
 import { DIANA_EXPLORER_URL, truncateAddress } from "@/lib/format";
 import { useQoreX } from "@/hooks/useQoreX";
+import {
+  AlertTriangleIcon,
+  RefreshIcon,
+  ShieldIcon,
+  WalletIcon,
+} from "@/components/Icons";
 import { ProgramOverview } from "@/components/ProgramOverview";
 import {
   EcosystemScanner,
@@ -25,10 +31,10 @@ import { AttackLab } from "@/components/AttackLab";
 type TabId = "overview" | "scanner" | "disclosure" | "feed" | "attack-lab";
 
 const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
-  { id: "overview", label: "Program Overview" },
-  { id: "scanner", label: "Ecosystem PQC Scanner" },
-  { id: "disclosure", label: "Sealed Disclosure" },
-  { id: "feed", label: "Triage Feed" },
+  { id: "overview", label: "Overview" },
+  { id: "scanner", label: "PQC Scanner" },
+  { id: "disclosure", label: "Submit Report" },
+  { id: "feed", label: "Receipts" },
   { id: "attack-lab", label: "Attack Lab" },
 ];
 
@@ -142,86 +148,83 @@ function SealTriageConsole() {
     void refreshAll();
   }
 
+  const dianaDotColor = health?.ok
+    ? notInitializedBanner
+      ? "bg-[#B45309]"
+      : "bg-[#047857]"
+    : "bg-[#B91C1C]";
+
+  const isSyncing = loadingProgram || loadingReceipts;
+
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_rgba(6,182,212,0.09),_transparent_55%)]">
-      {/* Top Security Console Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#06080d]/90 backdrop-blur-md">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
+    <div className="min-h-screen bg-white text-[#0A0E17]">
+      {/* Sticky Pure-White Header */}
+      <header className="sticky top-0 z-30 border-b border-[#E5E7EB] bg-white">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-            {/* Brand + Diana Live Indicator */}
-            <div className="flex flex-wrap items-center gap-3">
+            {/* Wordmark + Live Diana Status */}
+            <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 font-mono text-sm font-bold text-cyan-300 shadow-inner shadow-cyan-500/20">
-                  ST
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-base font-bold tracking-tight text-slate-50">
-                      SealTriage
-                    </h1>
-                    <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-300">
-                      PQC-BOUNDED
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400">
-                    Post-Quantum Zero-Day Triage &amp; Bounty Console
-                  </p>
-                </div>
+                <ShieldIcon className="h-5 w-5 text-[#1D4ED8]" />
+                <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#0A0E17]">
+                  SealTriage
+                </span>
               </div>
 
-              {/* Diana Testnet Live Pill */}
-              <div className="flex items-center gap-2 rounded-full border border-slate-800 bg-slate-900/90 px-3 py-1 text-xs">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    health?.ok
-                      ? notInitializedBanner
-                        ? "bg-amber-400"
-                        : "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
-                      : "bg-rose-400"
-                  }`}
-                />
-                <span className="font-medium text-slate-200">
-                  Diana Testnet
-                </span>
-                <span className="font-mono text-[11px] text-slate-400">
-                  {health ? `${health.chainId} (${health.evmChainId})` : "qorechain-diana"}
+              <div className="hidden h-4 w-px bg-[#E5E7EB] sm:block" aria-hidden="true" />
+
+              <div className="flex items-center gap-2 text-xs text-[#4B5563]">
+                <span className={`h-2 w-2 rounded-full ${dianaDotColor}`} aria-hidden="true" />
+                <span className="font-medium text-[#0A0E17]">Diana</span>
+                <span className="text-[11px] tabular-nums text-[#6B7280]">
+                  {health ? `${health.chainId} · ${health.evmChainId}` : "qorechain-diana"}
                 </span>
                 {health && (
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                  <span className="rounded border border-[#E5E7EB] bg-[#F8F9FB] px-1.5 py-0.5 text-[11px] font-medium text-[#4B5563]">
                     {health.llmProvider}
                   </span>
                 )}
               </div>
             </div>
 
-            {/* QoreX Connect Pill */}
+            {/* Sync & QoreX Wallet Controls */}
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void refreshAll()}
+                disabled={isSyncing}
+                className="transition-impeccable inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#0A0E17] hover:border-[#D1D5DB] hover:bg-[#F8F9FB] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <RefreshIcon className={isSyncing ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
+                <span>Sync</span>
+              </button>
+
               {qorex.isConnected ? (
-                <div className="flex flex-wrap items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-xs">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                  <span className="font-semibold text-emerald-200">
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-[#E5E7EB] bg-[#F8F9FB] px-3 py-1 text-xs">
+                  <span className="h-2 w-2 rounded-full bg-[#047857]" aria-hidden="true" />
+                  <span className="font-medium text-[#0A0E17]">
                     {qorex.qorexDetected ? "QoreX" : "Wallet"}
                   </span>
                   {qorex.qorAddress && (
-                    <span className="font-mono text-[11px] text-slate-200">
+                    <span className="font-mono text-[11px] text-[#4B5563]">
                       {truncateAddress(qorex.qorAddress, 7, 5)}
                     </span>
                   )}
                   {qorex.evmAddress && (
-                    <span className="font-mono text-[11px] text-slate-400">
+                    <span className="font-mono text-[11px] text-[#4B5563]">
                       ({truncateAddress(qorex.evmAddress, 6, 4)})
                     </span>
                   )}
                   {qorex.balanceQor !== null && (
-                    <span className="rounded bg-slate-900/80 px-1.5 py-0.5 font-mono text-[11px] text-cyan-300">
+                    <span className="font-medium tabular-nums text-[#0A0E17]">
                       {qorex.balanceQor} QOR
                     </span>
                   )}
                   <span
-                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                    className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${
                       qorex.pqcRegistered
-                        ? "bg-emerald-500/20 text-emerald-300"
-                        : "bg-slate-800 text-slate-400"
+                        ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
+                        : "border-[#E5E7EB] bg-white text-[#4B5563]"
                     }`}
                   >
                     {qorex.pqcLoading
@@ -233,7 +236,7 @@ function SealTriageConsole() {
                   <button
                     type="button"
                     onClick={qorex.disconnect}
-                    className="ml-1 rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-rose-500/50 hover:text-rose-200"
+                    className="transition-impeccable ml-1 text-[11px] font-medium text-[#4B5563] underline decoration-[#D1D5DB] hover:text-[#B91C1C] hover:decoration-[#B91C1C]"
                   >
                     Disconnect
                   </button>
@@ -243,29 +246,23 @@ function SealTriageConsole() {
                   type="button"
                   onClick={() => void qorex.connect()}
                   disabled={qorex.isConnecting}
-                  className="inline-flex items-center gap-2 rounded-full border border-cyan-500/45 bg-cyan-500/15 px-4 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
+                  className="transition-impeccable inline-flex items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <span className="h-2 w-2 rounded-full bg-cyan-400" />
-                  {qorex.isConnecting
-                    ? "Connecting QoreX..."
-                    : qorex.providerKind === "none"
-                      ? "Connect QoreX (Demo Mode)"
-                      : "Connect QoreX"}
+                  <WalletIcon className="h-3.5 w-3.5" />
+                  <span>
+                    {qorex.isConnecting
+                      ? "Connecting QoreX..."
+                      : qorex.providerKind === "none"
+                        ? "Connect QoreX (Demo Mode)"
+                        : "Connect QoreX"}
+                  </span>
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={() => void refreshAll()}
-                className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
-              >
-                Sync
-              </button>
             </div>
           </div>
 
-          {/* 5 Navigation Tabs */}
-          <nav className="-mb-px flex gap-1 overflow-x-auto" aria-label="SealTriage Console Tabs">
+          {/* Horizontal Underline Navigation */}
+          <nav className="-mb-px flex gap-6 overflow-x-auto" aria-label="SealTriage Navigation">
             {TABS.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
@@ -273,15 +270,22 @@ function SealTriageConsole() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+                  aria-current={isActive ? "page" : undefined}
+                  className={`transition-impeccable inline-flex items-center gap-2 whitespace-nowrap border-b-2 py-2.5 text-[13px] ${
                     isActive
-                      ? "border-cyan-400 text-cyan-300"
-                      : "border-transparent text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                      ? "border-[#1D4ED8] font-semibold text-[#0A0E17]"
+                      : "border-transparent font-medium text-[#4B5563] hover:border-[#D1D5DB] hover:text-[#0A0E17]"
                   }`}
                 >
-                  {tab.label}
+                  <span>{tab.label}</span>
                   {tab.id === "feed" && receipts.length > 0 && (
-                    <span className="ml-2 rounded-full bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                        isActive
+                          ? "bg-[#EFF6FF] text-[#1D4ED8]"
+                          : "bg-[#F3F4F6] text-[#4B5563]"
+                      }`}
+                    >
                       {receipts.length}
                     </span>
                   )}
@@ -293,51 +297,70 @@ function SealTriageConsole() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-        {/* QoreX non-installed / connection note */}
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         {(qorex.statusMessage || qorex.error) && (
           <div
-            className={`rounded-xl border px-4 py-2.5 text-xs ${
+            role={qorex.error ? "alert" : "status"}
+            className={`rounded-lg border px-4 py-3 text-xs leading-relaxed ${
               qorex.error
-                ? "border-rose-500/40 bg-rose-950/30 text-rose-200"
-                : "border-slate-700/80 bg-slate-900/80 text-slate-300"
+                ? "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]"
+                : "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]"
             }`}
           >
             {qorex.error || qorex.statusMessage}
           </div>
         )}
 
-        {/* Agent Offline Banner */}
         {agentOfflineError && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs text-rose-200">
-            <p className="font-semibold">SealTriage Agent API Offline</p>
-            <p className="mt-1 text-rose-300/90">{agentOfflineError}</p>
-            <p className="mt-1.5 font-mono text-[11px] text-slate-300">
-              Start the agent with <code className="text-cyan-300">npm run dev</code> or{" "}
-              <code className="text-cyan-300">npm --workspace packages/agent run dev</code>.
-            </p>
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3.5 text-xs text-[#991B1B]"
+          >
+            <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#B91C1C]" />
+            <div>
+              <p className="font-semibold text-[#7F1D1D]">SealTriage Agent API Offline</p>
+              <p className="mt-1 leading-relaxed">{agentOfflineError}</p>
+              <p className="mt-2">
+                Start the local agent with{" "}
+                <code className="rounded border border-[#FECACA] bg-white px-1.5 py-0.5 font-mono text-[11px] text-[#991B1B]">
+                  npm run dev
+                </code>{" "}
+                or{" "}
+                <code className="rounded border border-[#FECACA] bg-white px-1.5 py-0.5 font-mono text-[11px] text-[#991B1B]">
+                  npm --workspace packages/agent run dev
+                </code>
+                .
+              </p>
+            </div>
           </div>
         )}
 
-        {/* 503 Uninitialized Deployment Banner */}
         {notInitializedBanner && (
-          <div className="rounded-xl border border-amber-500/45 bg-amber-500/10 px-5 py-4 text-sm text-amber-100">
-            <p className="font-semibold text-amber-200">
-              Diana deployment not yet initialized — run{" "}
-              <code className="rounded bg-slate-950/90 px-2 py-0.5 font-mono text-xs text-cyan-300">
-                npm --workspace packages/agent run setup:diana
-              </code>
-            </p>
-            <p className="mt-1 text-xs text-amber-200/80">
-              The Agent API is online, but no deployed SealBountyVault manifest was found yet. Run{" "}
-              <code className="font-mono">setup:diana</code> to deploy contracts, register PQC keys,
-              configure <code className="font-mono">x/abstractaccount</code> rules, and open the
-              agent&apos;s <code className="font-mono">MsgOpenEVMWindow</code>.
-            </p>
+          <div
+            role="status"
+            className="flex items-start gap-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3.5 text-xs text-[#92400E]"
+          >
+            <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
+            <div>
+              <p className="text-sm font-semibold text-[#78350F]">
+                Diana deployment not yet initialized
+              </p>
+              <p className="mt-1 max-w-[75ch] leading-relaxed">
+                The Agent API is online, but no deployed{" "}
+                <code className="font-mono text-[11px]">SealBountyVault</code> manifest was found.
+                Run{" "}
+                <code className="rounded border border-[#FDE68A] bg-white px-1.5 py-0.5 font-mono text-[11px] text-[#78350F]">
+                  npm --workspace packages/agent run setup:diana
+                </code>{" "}
+                to deploy contracts, register PQC keys, configure{" "}
+                <code className="font-mono text-[11px]">x/abstractaccount</code> rules, and open
+                the agent&apos;s{" "}
+                <code className="font-mono text-[11px]">MsgOpenEVMWindow</code>.
+              </p>
+            </div>
           </div>
         )}
 
-        {/* Active Tab View */}
         {activeTab === "overview" && (
           <ProgramOverview
             program={program}

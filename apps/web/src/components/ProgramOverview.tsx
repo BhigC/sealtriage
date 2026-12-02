@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { ProgramStatusResponse, KillSwitchResponse } from "@/lib/api";
+import type { KillSwitchResponse, ProgramStatusResponse } from "@/lib/api";
+import type { UseQoreXResult } from "@/hooks/useQoreX";
 import { triggerKillSwitch } from "@/lib/api";
 import {
   DIANA_EXPLORER_URL,
@@ -12,7 +13,8 @@ import {
   formatUtcTime,
   truncateAddress,
 } from "@/lib/format";
-import type { UseQoreXResult } from "@/hooks/useQoreX";
+import { AlertTriangleIcon, CheckIcon, WalletIcon } from "./Icons";
+import { CopyButton, ExplorerLink, StatusBadge } from "./ui";
 
 interface ProgramOverviewProps {
   program: ProgramStatusResponse | null;
@@ -21,7 +23,12 @@ interface ProgramOverviewProps {
   qorex: UseQoreXResult;
 }
 
-const TIER_LABELS = ["Low (Tier 0)", "Medium (Tier 1)", "High (Tier 2)", "Critical (Tier 3)"] as const;
+const TIER_LABELS = [
+  "Low (Tier 0)",
+  "Medium (Tier 1)",
+  "High (Tier 2)",
+  "Critical (Tier 3)",
+] as const;
 
 export function ProgramOverview({
   program,
@@ -37,21 +44,40 @@ export function ProgramOverview({
 
   if (loading && !program) {
     return (
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {[1, 2, 3, 4].map((item) => (
-          <div
-            key={item}
-            className="h-44 animate-pulse rounded-xl border border-slate-800/80 bg-slate-900/50 p-5"
-          />
-        ))}
+      <div className="space-y-8">
+        <div className="space-y-3">
+          <div className="h-8 w-80 rounded bg-[#F3F4F6]" />
+          <div className="h-4 w-full max-w-xl rounded bg-[#F8F9FB]" />
+        </div>
+        <div className="grid grid-cols-1 border-y border-[#E5E7EB] sm:grid-cols-4 sm:divide-x sm:divide-[#E5E7EB]">
+          {[1, 2, 3, 4].map((item) => (
+            <div key={item} className="space-y-2 px-4 py-5">
+              <div className="h-3 w-20 rounded bg-[#F3F4F6]" />
+              <div className="h-6 w-28 rounded bg-[#F8F9FB]" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
 
   if (!program) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-sm text-slate-300">
-        No live Diana deployment telemetry loaded yet.
+      <div className="space-y-6">
+        <header>
+          <h1 className="heading-balance text-2xl font-semibold tracking-[-0.03em] text-[#0A0E17] sm:text-[32px]">
+            Post-quantum bug bounties on QoreChain
+          </h1>
+          <p className="mt-2 max-w-[68ch] text-[15px] leading-relaxed text-[#4B5563]">
+            Autonomous ML-KEM-1024 disclosure triage, PQC precompile auditing, and bounded QOR
+            bounty settlement enforced on Diana testnet.
+          </p>
+        </header>
+        <div className="rounded-lg border border-dashed border-[#D1D5DB] bg-[#F8F9FB] px-6 py-10 text-sm text-[#4B5563]">
+          No live Diana deployment telemetry loaded yet. Click{" "}
+          <span className="font-medium text-[#0A0E17]">Sync</span> in the header after starting the
+          agent and initializing Diana.
+        </div>
       </div>
     );
   }
@@ -76,6 +102,10 @@ export function ProgramOverview({
       : 0;
 
   const explorerBase = program.explorerUrl || DIANA_EXPLORER_URL;
+  const ownerPqcOk =
+    program.ownerPqcStatus.registered && program.ownerPqcStatus.possessionProven;
+  const agentPqcOk =
+    program.agentPqcStatus.registered && program.agentPqcStatus.possessionProven;
 
   async function handleKillSwitch() {
     setKillSwitchLoading(true);
@@ -110,468 +140,583 @@ export function ProgramOverview({
   }
 
   return (
-    <div className="space-y-5">
-      {/* Top Row: Vault & Agent Reserve + Kill Switch */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Vault Card */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-5 shadow-lg shadow-black/30 lg:col-span-2">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                SealBountyVault Policy & Reserve
-              </p>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                <a
-                  href={explorerAddressLink(program.vaultAddress, explorerBase)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-mono text-sm font-medium text-slate-100 underline decoration-slate-700 underline-offset-4 hover:text-cyan-300"
-                >
-                  {program.vaultAddress}
-                </a>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                    program.paused
-                      ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
-                      : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      program.paused ? "bg-rose-400" : "bg-emerald-400"
-                    }`}
-                  />
-                  {program.paused ? "PAUSED" : "ACTIVE"}
-                </span>
-              </div>
-            </div>
-            <div className="text-right">
-              <p className="text-xs text-slate-400">On-Chain Receipts</p>
-              <p className="font-mono text-xl font-bold text-slate-100">
-                {program.receiptsCount}
-              </p>
-            </div>
+    <div className="space-y-10">
+      {/* Editorial Top Header */}
+      <section>
+        <h1 className="heading-balance text-2xl font-semibold tracking-[-0.03em] text-[#0A0E17] sm:text-[32px]">
+          Post-quantum bug bounties on QoreChain
+        </h1>
+        <p className="mt-2 max-w-[68ch] text-[15px] leading-relaxed text-[#4B5563]">
+          Autonomous ML-KEM-1024 sealed vulnerability triage, precompile verification, and bounded
+          QOR settlement enforced across Cosmos and EVM layers.
+        </p>
+
+        {/* Live Diana Testnet Deployment Strip */}
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#4B5563]">
+          <span>
+            Network{" "}
+            <strong className="font-medium text-[#0A0E17]">
+              {program.chainId} ({program.evmChainId})
+            </strong>
+          </span>
+          <span className="tabular-nums">
+            Epoch Day <strong className="font-medium text-[#0A0E17]">#{program.currentDay}</strong>
+          </span>
+          <span className="tabular-nums">
+            Policy Nonce{" "}
+            <strong className="font-medium text-[#0A0E17]">#{program.policyNonce}</strong>
+          </span>
+          <span className="tabular-nums">
+            Receipts{" "}
+            <strong className="font-medium text-[#0A0E17]">{program.receiptsCount}</strong>
+          </span>
+          <span className="tabular-nums text-[#6B7280]">
+            Checked {formatUtcTime(program.checkedAt)}
+          </span>
+        </div>
+
+        {/* Horizontal Hairline Telemetry Ledger */}
+        <div className="mt-6 grid grid-cols-1 divide-y divide-[#E5E7EB] border-y border-[#E5E7EB] sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+          <div className="py-4 sm:pr-5">
+            <p className="text-xs font-medium text-[#4B5563]">Reserve (triageAgent)</p>
+            <p className="mt-1.5 text-lg font-semibold tracking-[-0.02em] tabular-nums text-[#0A0E17]">
+              {formatQorFromWei(program.agentBalanceWei)} QOR
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-[#6B7280]">
+              {truncateAddress(program.triageAgentAddress, 8, 6)}
+            </p>
           </div>
 
-          {/* Daily Cap Progress Bar */}
-          <div className="mt-5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">
-                Daily Disbursement Cap (Epoch Day #{program.currentDay})
-              </span>
-              <span className="font-mono text-slate-200">
-                {formatQorFromWei(program.dailySpentWei)} /{" "}
-                {formatQorFromWei(program.dailyCapWei)} QOR ({dailyPct.toFixed(1)}%)
+          <div className="py-4 sm:px-5">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-xs font-medium text-[#4B5563]">Daily Spend</p>
+              <span className="text-xs font-medium tabular-nums text-[#4B5563]">
+                {dailyPct.toFixed(1)}%
               </span>
             </div>
-            <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <p className="mt-1.5 text-lg font-semibold tracking-[-0.02em] tabular-nums text-[#0A0E17]">
+              {formatQorFromWei(program.dailySpentWei)}{" "}
+              <span className="text-sm font-normal text-[#6B7280]">
+                / {formatQorFromWei(program.dailyCapWei)} QOR
+              </span>
+            </p>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#E5E7EB]">
               <div
-                className={`h-full rounded-full transition-all duration-500 ${
+                className={`h-full rounded-full transition-all duration-300 ${
                   dailyPct > 85
-                    ? "bg-rose-500"
+                    ? "bg-[#B91C1C]"
                     : dailyPct > 50
-                      ? "bg-amber-400"
-                      : "bg-cyan-400"
+                      ? "bg-[#B45309]"
+                      : "bg-[#1D4ED8]"
                 }`}
                 style={{ width: `${Math.max(dailyPct, dailySpentBig > 0n ? 3 : 0)}%` }}
               />
             </div>
           </div>
 
-          {/* Tier Caps Grid */}
-          <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {program.tierCapsWei.map((capWei, idx) => (
-              <div
-                key={TIER_LABELS[idx]}
-                className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-3 py-2.5"
-              >
-                <p className="text-[11px] font-medium text-slate-400">
-                  {TIER_LABELS[idx]}
-                </p>
-                <p className="mt-1 font-mono text-sm font-semibold text-slate-100">
-                  {formatQorFromWei(capWei)} QOR
-                </p>
-              </div>
-            ))}
+          <div className="py-4 sm:px-5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-[#4B5563]">EVM Window</p>
+              <StatusBadge tone={evmWin.live ? "emerald" : "crimson"}>
+                {evmWin.live ? "Live" : evmWin.found ? "Closed" : "None"}
+              </StatusBadge>
+            </div>
+            <p className="mt-1.5 text-lg font-semibold tracking-[-0.02em] tabular-nums text-[#0A0E17]">
+              {evmWin.usedTxs} / {evmWin.maxTxs}{" "}
+              <span className="text-sm font-normal text-[#6B7280]">txs</span>
+            </p>
+            <p className="mt-1 text-xs tabular-nums text-[#6B7280]">
+              {evmWin.remainingBlocks} blocks left
+            </p>
           </div>
 
-          {/* PQC Registration Badges */}
-          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-800/80 pt-3.5 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-slate-400">Owner PQC (0x0A02):</span>
-              <span
-                className={`rounded border px-2 py-0.5 font-mono font-medium ${
-                  program.ownerPqcStatus.registered && program.ownerPqcStatus.possessionProven
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                    : "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                }`}
-              >
-                {program.ownerPqcStatus.registered && program.ownerPqcStatus.possessionProven
-                  ? `ML-DSA-87 Proven (alg ${program.ownerPqcStatus.algorithmId})`
-                  : "Unproven"}
-              </span>
+          <div className="py-4 sm:pl-5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-[#4B5563]">Status</p>
+              <StatusBadge tone={program.paused ? "crimson" : "emerald"}>
+                {program.paused ? "Paused" : "Active"}
+              </StatusBadge>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-slate-400">Agent PQC:</span>
-              <span
-                className={`rounded border px-2 py-0.5 font-mono font-medium ${
-                  program.agentPqcStatus.registered && program.agentPqcStatus.possessionProven
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                    : "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                }`}
-              >
-                {program.agentPqcStatus.registered && program.agentPqcStatus.possessionProven
-                  ? "ML-DSA-87 Proven"
-                  : "Not Registered"}
-              </span>
-            </div>
-            <span className="ml-auto font-mono text-[11px] text-slate-500">
-              Policy Nonce #{program.policyNonce}
-            </span>
+            <p className="mt-1.5 text-sm font-semibold text-[#0A0E17]">
+              {ownerPqcOk ? "Owner ML-DSA-87 Proven" : "Owner PQC Unproven"}
+            </p>
+            <p className="mt-1 text-xs text-[#6B7280]">
+              Agent PQC: {agentPqcOk ? "ML-DSA-87 Proven" : "Not Registered"}
+            </p>
           </div>
         </div>
+      </section>
 
-        {/* Agent Wallet & Kill Switch Card */}
-        <div className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/75 p-5 shadow-lg shadow-black/30">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
-              Triage Agent Reserve & Kill-Switch
+      {/* Asymmetric 7 / 5 Operational Split */}
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+        {/* Left Column: Contracts, Tier Caps, EVM Window, Spending Rules */}
+        <div className="space-y-10 lg:col-span-7">
+          {/* Deployed Contracts & Identities */}
+          <section>
+            <h2 className="heading-balance text-lg font-semibold tracking-[-0.02em] text-[#0A0E17]">
+              Contracts &amp; On-Chain Authority
+            </h2>
+            <p className="mt-1 max-w-[65ch] text-sm text-[#4B5563]">
+              Live Diana testnet contract addresses, agent accounts, and{" "}
+              <code className="font-mono text-xs text-[#0A0E17]">0x0A02</code> key provenance.
             </p>
-            <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
-              <div className="flex items-baseline justify-between">
-                <span className="text-xs text-slate-400">triageAgent Balance</span>
-                <span className="font-mono text-lg font-bold text-slate-50">
-                  {formatQorFromWei(program.agentBalanceWei)} QOR
-                </span>
+
+            <dl className="mt-4 divide-y divide-[#E5E7EB] border-y border-[#E5E7EB] text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <dt className="font-medium text-[#4B5563]">SealBountyVault</dt>
+                <dd className="flex flex-wrap items-center gap-2">
+                  <ExplorerLink
+                    href={explorerAddressLink(program.vaultAddress, explorerBase)}
+                    className="font-mono text-xs"
+                  >
+                    {program.vaultAddress}
+                  </ExplorerLink>
+                  <CopyButton value={program.vaultAddress} label="Copy" />
+                </dd>
               </div>
-              <p className="mt-1.5 font-mono text-[11px] text-slate-400 break-all">
-                EVM: {program.triageAgentAddress}
-              </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 break-all">
-                QOR: {program.triageAgentQorAddress}
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleTopUp}
-                  disabled={!qorex.isConnected || qorex.isToppingUp}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  {qorex.isToppingUp ? "Sending 0.25 QOR..." : "Top Up +0.25 QOR (QoreX)"}
-                </button>
-                {!qorex.isConnected && (
-                  <span className="text-[11px] text-slate-500">
-                    Connect QoreX in header to fund
-                  </span>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <dt className="font-medium text-[#4B5563]">VulnerableDemoVault</dt>
+                <dd className="flex flex-wrap items-center gap-2">
+                  <ExplorerLink
+                    href={explorerAddressLink(program.demoTargetAddress, explorerBase)}
+                    className="font-mono text-xs"
+                  >
+                    {program.demoTargetAddress}
+                  </ExplorerLink>
+                  <CopyButton value={program.demoTargetAddress} label="Copy" />
+                </dd>
+              </div>
+
+              <div className="flex flex-wrap items-start justify-between gap-3 py-3">
+                <dt className="font-medium text-[#4B5563]">triageAgent Account</dt>
+                <dd className="space-y-1 text-right">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <span className="font-mono text-xs text-[#0A0E17]">
+                      {program.triageAgentAddress}
+                    </span>
+                    <CopyButton value={program.triageAgentAddress} label="EVM" />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <span className="font-mono text-xs text-[#6B7280]">
+                      {program.triageAgentQorAddress}
+                    </span>
+                    <CopyButton value={program.triageAgentQorAddress} label="QOR" />
+                  </div>
+                </dd>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <dt className="font-medium text-[#4B5563]">PQC Key Registry (0x0A02)</dt>
+                <dd className="flex flex-wrap items-center gap-2">
+                  <StatusBadge tone={ownerPqcOk ? "emerald" : "crimson"}>
+                    {ownerPqcOk ? <CheckIcon className="h-3 w-3" /> : null}
+                    Owner:{" "}
+                    {ownerPqcOk
+                      ? `ML-DSA-87 (alg ${program.ownerPqcStatus.algorithmId})`
+                      : "Unproven"}
+                  </StatusBadge>
+                  <StatusBadge tone={agentPqcOk ? "emerald" : "amber"}>
+                    Agent: {agentPqcOk ? "ML-DSA-87 Proven" : "Not Registered"}
+                  </StatusBadge>
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {/* Severity Tier Caps Table */}
+          <section>
+            <h2 className="heading-balance text-lg font-semibold tracking-[-0.02em] text-[#0A0E17]">
+              Severity Payout Caps
+            </h2>
+            <p className="mt-1 max-w-[65ch] text-sm text-[#4B5563]">
+              Maximum per-finding bounty enforced on-chain by{" "}
+              <code className="font-mono text-xs text-[#0A0E17]">SealBountyVault</code>.
+            </p>
+
+            <div className="mt-4 overflow-x-auto border-y border-[#E5E7EB]">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E5E7EB] text-xs font-medium text-[#4B5563]">
+                    <th className="py-2.5 pr-4">Severity Tier</th>
+                    <th className="py-2.5 text-right">Per-Finding Cap</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {program.tierCapsWei.map((capWei, idx) => (
+                    <tr key={TIER_LABELS[idx]}>
+                      <td className="py-2.5 pr-4 font-medium text-[#0A0E17]">
+                        {TIER_LABELS[idx]}
+                      </td>
+                      <td className="py-2.5 text-right font-medium tabular-nums text-[#0A0E17]">
+                        {formatQorFromWei(capWei)} QOR
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* MsgOpenEVMWindow Bounds */}
+          <section>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="heading-balance text-lg font-semibold tracking-[-0.02em] text-[#0A0E17]">
+                Scoped EVM Execution Window
+              </h2>
+              <StatusBadge tone={evmWin.live ? "emerald" : "crimson"}>
+                {evmWin.live ? "WINDOW LIVE" : evmWin.found ? "EXPIRED / CLOSED" : "NO WINDOW"}
+              </StatusBadge>
+            </div>
+            <p className="mt-1 max-w-[65ch] text-sm text-[#4B5563]">
+              Cosmos{" "}
+              <code className="font-mono text-xs text-[#0A0E17]">MsgOpenEVMWindow</code>{" "}
+              constraints governing the agent&apos;s EVM transaction count, value ceiling, block
+              horizon, and allowed contract targets.
+            </p>
+
+            <div className="mt-4 space-y-4 border-y border-[#E5E7EB] py-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <div className="flex items-baseline justify-between text-xs">
+                    <span className="font-medium text-[#4B5563]">Transactions Used</span>
+                    <span className="font-medium tabular-nums text-[#0A0E17]">
+                      {evmWin.usedTxs} / {evmWin.maxTxs} ({evmWin.remainingTxs} left)
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E5E7EB]">
+                    <div
+                      className="h-full rounded-full bg-[#B45309] transition-all duration-300"
+                      style={{ width: `${txPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between text-xs">
+                    <span className="font-medium text-[#4B5563]">Window Value Budget</span>
+                    <span className="font-medium tabular-nums text-[#0A0E17]">
+                      {formatQorFromUqor(evmWin.usedValueUqor)} /{" "}
+                      {formatQorFromUqor(evmWin.maxValueUqor)} QOR
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E5E7EB]">
+                    <div
+                      className="h-full rounded-full bg-[#1D4ED8] transition-all duration-300"
+                      style={{ width: `${valPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <dl className="grid grid-cols-3 gap-4 border-t border-[#E5E7EB] pt-3.5 text-xs">
+                <div>
+                  <dt className="text-[#4B5563]">Remaining Blocks</dt>
+                  <dd className="mt-1 font-semibold tabular-nums text-[#0A0E17]">
+                    {evmWin.remainingBlocks}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[#4B5563]">Expiry Height</dt>
+                  <dd className="mt-1 font-semibold tabular-nums text-[#0A0E17]">
+                    {evmWin.expiryHeight}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[#4B5563]">Native Only</dt>
+                  <dd className="mt-1 font-semibold text-[#0A0E17]">
+                    {evmWin.nativeOnly ? "Yes" : "No (Contract)"}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="border-t border-[#E5E7EB] pt-3.5">
+                <p className="text-xs font-medium text-[#4B5563]">
+                  <code className="font-mono text-[#0A0E17]">allowed_targets</code>
+                </p>
+                {evmWin.allowedTargets.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {evmWin.allowedTargets.map((target) => (
+                      <span
+                        key={target}
+                        className="rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-mono text-[11px] text-[#047857]"
+                      >
+                        {target}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-1 font-mono text-xs text-[#6B7280]">
+                    {evmWin.live ? "Unrestricted (*)" : "None active"}
+                  </p>
                 )}
               </div>
-              {topUpStatus && (
-                <p className="mt-2 font-mono text-[11px] text-emerald-300">{topUpStatus}</p>
-              )}
-              {topUpError && (
-                <p className="mt-2 text-[11px] text-rose-300">{topUpError}</p>
+
+              {evmWin.error && (
+                <p className="text-xs text-[#B45309]">Window query note: {evmWin.error}</p>
               )}
             </div>
-          </div>
+          </section>
 
-          <div className="mt-4 border-t border-slate-800/80 pt-4">
+          {/* x/abstractaccount Spending Rules */}
+          <section>
+            <h2 className="heading-balance text-lg font-semibold tracking-[-0.02em] text-[#0A0E17]">
+              Spending Rules &amp; Hybrid Authenticators
+            </h2>
+            <p className="mt-1 max-w-[65ch] text-sm text-[#4B5563]">
+              Active{" "}
+              <code className="font-mono text-xs text-[#0A0E17]">x/abstractaccount</code>{" "}
+              per-transaction limits, daily caps, and bound authenticator keys.
+            </p>
+
+            <div className="mt-4 space-y-4">
+              {program.spendingRules.rules.length === 0 &&
+              program.spendingRules.authenticatorRules.length === 0 ? (
+                <div className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] px-4 py-3 text-xs text-[#4B5563]">
+                  No explicit{" "}
+                  <code className="font-mono text-[#0A0E17]">x/abstractaccount</code> spending
+                  rules returned for{" "}
+                  <span className="font-mono text-[#0A0E17]">
+                    {truncateAddress(program.triageAgentQorAddress)}
+                  </span>
+                  .
+                  {program.spendingRules.error && (
+                    <p className="mt-1 text-[#B45309]">{program.spendingRules.error}</p>
+                  )}
+                </div>
+              ) : (
+                <div className="divide-y divide-[#E5E7EB] border-y border-[#E5E7EB]">
+                  {program.spendingRules.rules.map((rule) => (
+                    <div key={rule.id} className="py-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#0A0E17]">
+                          Rule <span className="tabular-nums">#{rule.id}</span>
+                        </span>
+                        <StatusBadge tone={rule.enabled ? "emerald" : "neutral"}>
+                          {rule.enabled ? "Enabled" : "Disabled"}
+                        </StatusBadge>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-[#4B5563]">
+                        <span className="tabular-nums">
+                          Per-Tx Limit:{" "}
+                          <strong className="font-medium text-[#0A0E17]">
+                            {formatQorFromUqor(rule.perTxLimitUqor)} QOR
+                          </strong>
+                        </span>
+                        <span className="tabular-nums">
+                          Daily Limit:{" "}
+                          <strong className="font-medium text-[#0A0E17]">
+                            {formatQorFromUqor(rule.dailyLimitUqor)} QOR
+                          </strong>
+                        </span>
+                      </div>
+                      {rule.allowedEvmCalls.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {rule.allowedEvmCalls.map((call) => (
+                            <span
+                              key={call}
+                              className="rounded border border-[#E5E7EB] bg-[#F8F9FB] px-2 py-0.5 font-mono text-[11px] text-[#0A0E17]"
+                            >
+                              {call}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                  {program.spendingRules.authenticatorRules.map((entry, idx) => (
+                    <div key={`${entry.scheme}-${idx}`} className="py-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#0A0E17]">
+                          Authenticator:{" "}
+                          <code className="font-mono text-[#1D4ED8]">{entry.scheme}</code>
+                        </span>
+                        <span className="tabular-nums text-[#4B5563]">
+                          Per-Tx {formatQorFromUqor(entry.rule.perTxLimitUqor)} QOR / Daily{" "}
+                          {formatQorFromUqor(entry.rule.dailyLimitUqor)} QOR
+                        </span>
+                      </div>
+                      {entry.rule.allowedEvmCalls.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {entry.rule.allowedEvmCalls.map((call) => (
+                            <span
+                              key={call}
+                              className="rounded border border-[#E5E7EB] bg-[#F8F9FB] px-2 py-0.5 font-mono text-[11px] text-[#0A0E17]"
+                            >
+                              {call}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {program.spendingRules.authenticators.length > 0 && (
+                <div className="border-b border-[#E5E7EB] pb-4">
+                  <h3 className="text-xs font-semibold text-[#0A0E17]">
+                    Registered Authenticators (
+                    <span className="tabular-nums">
+                      {program.spendingRules.authenticators.length}
+                    </span>
+                    )
+                  </h3>
+                  <ul className="mt-2.5 divide-y divide-[#E5E7EB] text-xs">
+                    {program.spendingRules.authenticators.map((auth, idx) => (
+                      <li
+                        key={`${auth.pubkeyHex}-${idx}`}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2"
+                      >
+                        <span className="text-[#0A0E17]">
+                          <span className="font-medium">{auth.label || auth.scheme}</span>{" "}
+                          <span className="font-mono text-[11px] text-[#6B7280]">
+                            ({truncateAddress(auth.pubkeyHex, 10, 6)})
+                          </span>
+                        </span>
+                        <StatusBadge
+                          tone={
+                            auth.revoked
+                              ? "crimson"
+                              : auth.hasSpendRule
+                                ? "emerald"
+                                : "neutral"
+                          }
+                        >
+                          {auth.revoked
+                            ? "Revoked"
+                            : auth.hasSpendRule
+                              ? "Spend-Rule Bound"
+                              : "Active"}
+                        </StatusBadge>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Right Rail: Operator Controls (QoreX Top-Up & Kill-Switch) */}
+        <aside className="space-y-6 lg:col-span-5">
+          {/* QoreX Reserve Top-Up */}
+          <section className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FB] p-6">
+            <h2 className="heading-balance text-base font-semibold tracking-[-0.02em] text-[#0A0E17]">
+              Top Up Agent Reserve
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#4B5563]">
+              Send <span className="font-medium tabular-nums text-[#0A0E17]">0.25 QOR</span> from
+              your connected QoreX wallet to replenish{" "}
+              <code className="font-mono text-[#0A0E17]">triageAgent</code>.
+            </p>
+
+            <dl className="mt-4 space-y-2 border-y border-[#E5E7EB] py-3 text-xs">
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-[#4B5563]">Current Reserve</dt>
+                <dd className="font-semibold tabular-nums text-[#0A0E17]">
+                  {formatQorFromWei(program.agentBalanceWei)} QOR
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-[#4B5563]">Recipient (EVM)</dt>
+                <dd className="font-mono text-[11px] text-[#0A0E17]">
+                  {truncateAddress(program.triageAgentAddress, 10, 8)}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={handleTopUp}
+                disabled={!qorex.isConnected || qorex.isToppingUp}
+                className="transition-impeccable inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#1D4ED8] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-[#E5E7EB] disabled:text-[#6B7280]"
+              >
+                <WalletIcon className="h-3.5 w-3.5" />
+                <span>
+                  {qorex.isToppingUp ? "Sending 0.25 QOR..." : "Top Up +0.25 QOR (QoreX)"}
+                </span>
+              </button>
+              {!qorex.isConnected && (
+                <p className="mt-2 text-xs text-[#6B7280]">
+                  Connect QoreX in the top bar to authorize a transfer.
+                </p>
+              )}
+              {topUpStatus && (
+                <p className="mt-2.5 font-mono text-xs text-[#047857]">{topUpStatus}</p>
+              )}
+              {topUpError && (
+                <p className="mt-2.5 text-xs text-[#B91C1C]">{topUpError}</p>
+              )}
+            </div>
+          </section>
+
+          {/* Emergency Kill-Switch */}
+          <section className="rounded-lg border border-[#FECACA] bg-white p-6">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#B91C1C]" />
+              <div>
+                <h2 className="heading-balance text-base font-semibold tracking-[-0.02em] text-[#0A0E17]">
+                  Emergency Kill-Switch
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#4B5563]">
+                  Immediately broadcasts hybrid{" "}
+                  <code className="font-mono text-[#0A0E17]">MsgCloseEVMWindow</code> and calls{" "}
+                  <code className="font-mono text-[#0A0E17]">SealBountyVault.pause()</code> to
+                  halt autonomous disbursements.
+                </p>
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={handleKillSwitch}
               disabled={killSwitchLoading}
-              className="w-full rounded-lg border border-rose-500/50 bg-rose-600/20 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-rose-200 transition hover:bg-rose-600/35 disabled:cursor-not-allowed disabled:opacity-50"
+              className="transition-impeccable mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#B91C1C] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {killSwitchLoading
-                ? "Broadcasting MsgCloseEVMWindow + pause()..."
-                : "Emergency Kill-Switch (Close Window & Pause)"}
+              <AlertTriangleIcon className="h-3.5 w-3.5" />
+              <span>
+                {killSwitchLoading
+                  ? "Broadcasting MsgCloseEVMWindow + pause()..."
+                  : "Close Window & Pause Vault"}
+              </span>
             </button>
-            <p className="mt-1.5 text-[11px] text-slate-400">
-              Executes <code className="text-slate-300">SealBountyVault.pause()</code> + hybrid
-              <code className="text-slate-300"> MsgCloseEVMWindow</code>.
-            </p>
+
             {killSwitchResult && (
-              <div className="mt-2.5 rounded-lg border border-rose-500/30 bg-rose-950/30 p-2.5 text-[11px] text-rose-200">
+              <div className="mt-4 border-t border-[#FECACA] pt-3.5 text-xs text-[#991B1B]">
                 <p className="font-semibold">Window Status: {killSwitchResult.status}</p>
-                {killSwitchResult.cosmosTxHash && (
-                  <a
-                    href={explorerTxLink(killSwitchResult.cosmosTxHash, explorerBase)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-1 block font-mono underline hover:text-white"
-                  >
-                    Cosmos Tx: {truncateAddress(killSwitchResult.cosmosTxHash, 12, 8)}
-                  </a>
-                )}
-                {killSwitchResult.pauseTxHash && (
-                  <a
-                    href={explorerTxLink(killSwitchResult.pauseTxHash, explorerBase)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-0.5 block font-mono underline hover:text-white"
-                  >
-                    Vault Pause Tx: {truncateAddress(killSwitchResult.pauseTxHash, 12, 8)}
-                  </a>
-                )}
+                <div className="mt-2 space-y-1">
+                  {killSwitchResult.cosmosTxHash && (
+                    <div>
+                      <ExplorerLink
+                        href={explorerTxLink(killSwitchResult.cosmosTxHash, explorerBase)}
+                        className="font-mono text-[11px] text-[#991B1B] decoration-[#991B1B]/40 hover:text-[#7F1D1D]"
+                      >
+                        Cosmos Tx: {truncateAddress(killSwitchResult.cosmosTxHash, 12, 8)}
+                      </ExplorerLink>
+                    </div>
+                  )}
+                  {killSwitchResult.pauseTxHash && (
+                    <div>
+                      <ExplorerLink
+                        href={explorerTxLink(killSwitchResult.pauseTxHash, explorerBase)}
+                        className="font-mono text-[11px] text-[#991B1B] decoration-[#991B1B]/40 hover:text-[#7F1D1D]"
+                      >
+                        Vault Pause Tx: {truncateAddress(killSwitchResult.pauseTxHash, 12, 8)}
+                      </ExplorerLink>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
+
             {killSwitchError && (
-              <p className="mt-2 text-xs text-rose-300">{killSwitchError}</p>
+              <p className="mt-3 text-xs text-[#B91C1C]">{killSwitchError}</p>
             )}
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Row: MsgOpenEVMWindow + x/abstractaccount Spending Rules */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* MsgOpenEVMWindow Panel */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-5 shadow-lg shadow-black/30">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-                Layer 2: MsgOpenEVMWindow Bounds
-              </p>
-              <h3 className="mt-0.5 text-sm font-semibold text-slate-100">
-                Scoped EVM Execution Window
-              </h3>
-            </div>
-            <span
-              className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                evmWin.live
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                  : "border-rose-500/40 bg-rose-500/15 text-rose-300"
-              }`}
-            >
-              {evmWin.live ? "WINDOW LIVE" : evmWin.found ? "EXPIRED / CLOSED" : "NO WINDOW"}
-            </span>
-          </div>
-
-          <div className="mt-4 space-y-3.5">
-            <div>
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-400">Transactions Used</span>
-                <span className="font-mono text-slate-200">
-                  {evmWin.usedTxs} / {evmWin.maxTxs} ({evmWin.remainingTxs} left)
-                </span>
-              </div>
-              <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-amber-400 transition-all"
-                  style={{ width: `${txPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-400">Window Value Budget</span>
-                <span className="font-mono text-slate-200">
-                  {formatQorFromUqor(evmWin.usedValueUqor)} /{" "}
-                  {formatQorFromUqor(evmWin.maxValueUqor)} QOR
-                </span>
-              </div>
-              <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-cyan-400 transition-all"
-                  style={{ width: `${valPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs">
-              <div>
-                <p className="text-slate-500">Remaining Blocks</p>
-                <p className="mt-0.5 font-mono font-semibold text-slate-200">
-                  {evmWin.remainingBlocks}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-500">Expiry Height</p>
-                <p className="mt-0.5 font-mono font-semibold text-slate-200">
-                  {evmWin.expiryHeight}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-500">Native Only</p>
-                <p className="mt-0.5 font-mono font-semibold text-slate-200">
-                  {evmWin.nativeOnly ? "Yes" : "No (Contract)"}
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <p className="text-xs font-medium text-slate-400">allowed_targets</p>
-              {evmWin.allowedTargets.length > 0 ? (
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {evmWin.allowedTargets.map((target) => (
-                    <span
-                      key={target}
-                      className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-[11px] text-emerald-300"
-                    >
-                      {target}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-1 font-mono text-xs text-slate-500">
-                  {evmWin.live ? "Unrestricted (*)" : "None active"}
-                </p>
-              )}
-            </div>
-            {evmWin.error && (
-              <p className="text-xs text-amber-300">Window query note: {evmWin.error}</p>
-            )}
-          </div>
-        </div>
-
-        {/* x/abstractaccount Spending Rules Panel */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-5 shadow-lg shadow-black/30">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
-                Layer 2: x/abstractaccount Policy
-              </p>
-              <h3 className="mt-0.5 text-sm font-semibold text-slate-100">
-                Spending Rules & Hybrid Authenticators
-              </h3>
-            </div>
-            <span className="font-mono text-[11px] text-slate-500">
-              Updated {formatUtcTime(program.checkedAt)}
-            </span>
-          </div>
-
-          <div className="mt-4 space-y-3">
-            {program.spendingRules.rules.length === 0 &&
-            program.spendingRules.authenticatorRules.length === 0 ? (
-              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-400">
-                No explicit x/abstractaccount spending rules returned for{" "}
-                <span className="font-mono text-slate-300">
-                  {truncateAddress(program.triageAgentQorAddress)}
-                </span>
-                .
-                {program.spendingRules.error && (
-                  <p className="mt-1 text-amber-300">{program.spendingRules.error}</p>
-                )}
-              </div>
-            ) : (
-              <>
-                {program.spendingRules.rules.map((rule) => (
-                  <div
-                    key={rule.id}
-                    className="rounded-lg border border-slate-800 bg-slate-950/75 p-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono font-semibold text-slate-200">
-                        Rule #{rule.id}
-                      </span>
-                      <span
-                        className={`rounded px-2 py-0.5 font-mono text-[11px] ${
-                          rule.enabled
-                            ? "bg-emerald-500/15 text-emerald-300"
-                            : "bg-slate-800 text-slate-400"
-                        }`}
-                      >
-                        {rule.enabled ? "ENABLED" : "DISABLED"}
-                      </span>
-                    </div>
-                    <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[11px]">
-                      <div>
-                        <span className="text-slate-500">Per-Tx Limit: </span>
-                        <span className="text-slate-200">
-                          {formatQorFromUqor(rule.perTxLimitUqor)} QOR
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">Daily Limit: </span>
-                        <span className="text-slate-200">
-                          {formatQorFromUqor(rule.dailyLimitUqor)} QOR
-                        </span>
-                      </div>
-                    </div>
-                    {rule.allowedEvmCalls.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {rule.allowedEvmCalls.map((call) => (
-                          <span
-                            key={call}
-                            className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300"
-                          >
-                            {call}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-
-                {program.spendingRules.authenticatorRules.map((entry, idx) => (
-                  <div
-                    key={`${entry.scheme}-${idx}`}
-                    className="rounded-lg border border-slate-800 bg-slate-950/75 p-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono font-semibold text-cyan-300">
-                        Authenticator: {entry.scheme}
-                      </span>
-                      <span className="font-mono text-[11px] text-slate-400">
-                        Per-Tx {formatQorFromUqor(entry.rule.perTxLimitUqor)} QOR / Daily{" "}
-                        {formatQorFromUqor(entry.rule.dailyLimitUqor)} QOR
-                      </span>
-                    </div>
-                    {entry.rule.allowedEvmCalls.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        {entry.rule.allowedEvmCalls.map((call) => (
-                          <span
-                            key={call}
-                            className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
-                          >
-                            {call}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </>
-            )}
-
-            {program.spendingRules.authenticators.length > 0 && (
-              <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Registered Authenticators ({program.spendingRules.authenticators.length})
-                </p>
-                <div className="mt-2 space-y-1.5">
-                  {program.spendingRules.authenticators.map((auth, idx) => (
-                    <div
-                      key={`${auth.pubkeyHex}-${idx}`}
-                      className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]"
-                    >
-                      <span className="text-slate-200">
-                        {auth.label || auth.scheme}{" "}
-                        <span className="text-slate-500">
-                          ({truncateAddress(auth.pubkeyHex, 10, 6)})
-                        </span>
-                      </span>
-                      <span
-                        className={
-                          auth.revoked
-                            ? "text-rose-400"
-                            : auth.hasSpendRule
-                              ? "text-emerald-300"
-                              : "text-slate-400"
-                        }
-                      >
-                        {auth.revoked
-                          ? "REVOKED"
-                          : auth.hasSpendRule
-                            ? "Spend-Rule Bound"
-                            : "Active"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+          </section>
+        </aside>
       </div>
     </div>
   );
