@@ -36,7 +36,7 @@
   2. Click **1. Seal & Sign Report**.
   3. Point to the generated `recipientKemKeyId` (`sealtriage-program-kem-1`), `ciphertextHash`, `reportHash`, `claimDigest`, and `QoreSeal Ciphertext Hex Preview`.
 - **Talking Points:**
-  - "Sign-then-Encrypt runs client-side: the researcher signs `claimDigest` with ML-DSA-87, then seals both report and signature inside an ML-KEM-1024 QoreSeal envelope so reporter identity and exploit details never leak on-chain."
+  - "For the local demo flow, clicking **1. Seal & Sign Report** calls the local agent helper (`POST /api/reports/seal-demo`) to sign `claimDigest` with the demo researcher's ML-DSA-87 key and seal both report and signature inside an ML-KEM-1024 QoreSeal envelope before submitting the ciphertext-only envelope to `POST /api/reports`, so reporter identity and exploit details never leak on-chain."
 
 ### 1:10 to 1:40 (30s): Attack Lab: Defense Layers 1, 2 & 3
 - **Screen:** Click the **Attack Lab** tab.

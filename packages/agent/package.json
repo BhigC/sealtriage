@@ -8,10 +8,12 @@
   "types": "./dist/server.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "pretest": "npm --prefix ../shared run build && npm --prefix ../../contracts run compile",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "presetup:diana": "npm --prefix ../shared run build && npm --prefix ../../contracts run compile",
     "setup:diana": "tsx src/chain/setup-policy.ts",
     "kill-switch": "tsx src/chain/close-window.ts",
     "deploy:target": "tsx src/chain/deploy-fresh-target.ts",

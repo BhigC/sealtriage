@@ -13,7 +13,10 @@
     "node": ">=20"
   },
   "scripts": {
+    "build": "npm run build:shared && npm --workspace contracts run compile && npm --workspace packages/agent run build && NEXT_TELEMETRY_DISABLED=1 npm --workspace apps/web run build",
+    "predev": "npm run build:shared && npm --workspace contracts run compile",
     "dev": "concurrently -n agent,web -c cyan,magenta \"npm --workspace packages/agent run dev\" \"npm --workspace apps/web run dev\"",
+    "test": "npm run build:shared && npm --workspace packages/shared test && CI=true HOME=/tmp/sealtriage-hh npm --workspace contracts test && npm --workspace packages/agent test",
     "test:shared": "npm --workspace packages/shared test",
     "build:shared": "npm --workspace packages/shared run build"
   },

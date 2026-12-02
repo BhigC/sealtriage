@@ -122,13 +122,14 @@ All transactions and contract states below were executed and verified on **QoreC
 - **Node.js `>= 20`** (built and tested with Node `v26.13.1` and npm `11.20.0`)
 - No external LLM API key is required; the deterministic PQC auditor and triage explainer run with zero paid keys.
 
-### Step 1: Install Workspace Dependencies
+### Step 1: Install & Build Shared Artifacts
 
 ```bash
 npm install
+npm run build:shared && npm --workspace contracts run compile
 ```
 
-This installs all four monorepo workspaces (`packages/shared`, `contracts`, `packages/agent`, and `apps/web`).
+This installs all four monorepo workspaces (`packages/shared`, `contracts`, `packages/agent`, and `apps/web`) and builds the gitignored `@sealtriage/shared` dist and Solidity artifacts (`npm run dev`, `npm test`, and `setup:diana` also run these prebuild steps automatically).
 
 ### Step 2: Configure Environment
 
@@ -203,9 +204,23 @@ npm --workspace packages/agent run badge:amm-swap
 
 ### How to Run All Workspace Checks
 
-Run the four workspace test, typecheck, and build commands from the repo root:
+Run the full clean-checkout test suite (which builds `@sealtriage/shared` and runs `shared`, `contracts`, and `agent` tests) plus the Next.js production build from the repo root:
 
 ```bash
+npm test
+NEXT_TELEMETRY_DISABLED=1 npm --workspace apps/web run build
+```
+
+Or build everything (shared, contracts, agent, and web) in one command:
+
+```bash
+npm run build
+```
+
+To run individual workspace checks on a fresh checkout:
+
+```bash
+npm run build:shared && npm --workspace contracts run compile
 npm --workspace packages/shared test
 CI=true HOME=/tmp/sealtriage-hh npm --workspace contracts test
 npm --workspace packages/agent test

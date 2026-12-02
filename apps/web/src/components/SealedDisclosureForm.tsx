@@ -46,11 +46,12 @@ export function SealedDisclosureForm({
 
   useEffect(() => {
     if (!demoTargetAddress) return;
-    if (lastAutoFilledDemoRef.current !== demoTargetAddress) {
-      setTargetContract((prev) =>
-        prev === "" || prev === lastAutoFilledDemoRef.current ? demoTargetAddress : prev,
-      );
+    const previousAutoFill = lastAutoFilledDemoRef.current;
+    if (previousAutoFill !== demoTargetAddress) {
       lastAutoFilledDemoRef.current = demoTargetAddress;
+      setTargetContract((prev) =>
+        prev === "" || prev === previousAutoFill ? demoTargetAddress : prev,
+      );
     }
   }, [demoTargetAddress]);
 

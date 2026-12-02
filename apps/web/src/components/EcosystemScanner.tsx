@@ -37,11 +37,12 @@ export function EcosystemScanner({
 
   useEffect(() => {
     if (!demoTargetAddress) return;
-    if (lastAutoFilledDemoRef.current !== demoTargetAddress) {
-      setAddress((prev) =>
-        prev === "" || prev === lastAutoFilledDemoRef.current ? demoTargetAddress : prev,
-      );
+    const previousAutoFill = lastAutoFilledDemoRef.current;
+    if (previousAutoFill !== demoTargetAddress) {
       lastAutoFilledDemoRef.current = demoTargetAddress;
+      setAddress((prev) =>
+        prev === "" || prev === previousAutoFill ? demoTargetAddress : prev,
+      );
     }
   }, [demoTargetAddress]);
 

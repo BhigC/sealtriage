@@ -4,9 +4,10 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "build": "hardhat compile",
-    "compile": "hardhat compile",
-    "test": "hardhat test",
+    "build": "CI=true hardhat compile",
+    "compile": "CI=true hardhat compile",
+    "pretest": "npm --prefix ../packages/shared run build",
+    "test": "CI=true hardhat test",
     "clean": "hardhat clean"
   },
   "dependencies": {
