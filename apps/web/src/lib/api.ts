@@ -6,8 +6,22 @@ import type {
   VulnerabilityReport,
 } from "@sealtriage/shared";
 
-export const AGENT_BASE_URL =
-  (process.env.NEXT_PUBLIC_AGENT_URL || "http://localhost:4001").replace(/\/+$/, "");
+export function getAgentBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_AGENT_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, "");
+  }
+  if (typeof window !== "undefined") {
+    const { hostname } = window.location;
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      return "http://localhost:4001";
+    }
+    return "";
+  }
+  return "http://localhost:4001";
+}
+
+export const AGENT_BASE_URL = getAgentBaseUrl();
 
 export class ApiError extends Error {
   readonly status: number;
@@ -21,12 +35,14 @@ export class ApiError extends Error {
 
 export interface HealthResponse {
   ok: boolean;
+  mode?: string;
   service: string;
   chainId: string;
   evmChainId: number;
   port: number;
   llmProvider: "gemini" | "openai" | "deterministic";
   deploymentConfigured: boolean;
+  deploymentReady?: boolean;
   vaultAddress: `0x${string}` | null;
   demoTargetAddress: `0x${string}` | null;
   timestamp: string;
@@ -152,9 +168,10 @@ export interface KillSwitchResponse {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const baseUrl = getAgentBaseUrl();
   let response: Response;
   try {
-    response = await fetch(`${AGENT_BASE_URL}${path}`, {
+    response = await fetch(`${baseUrl}${path}`, {
       ...init,
       headers: {
         "Content-Type": "application/json",
@@ -166,8 +183,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(
       0,
       err instanceof Error
-        ? `Cannot reach SealTriage Agent at ${AGENT_BASE_URL}: ${err.message}`
-        : `Cannot reach SealTriage Agent at ${AGENT_BASE_URL}`,
+        ? `Cannot reach SealTriage Agent at ${baseUrl || "same-origin"}: ${err.message}`
+        : `Cannot reach SealTriage Agent at ${baseUrl || "same-origin"}`,
     );
   }
 
